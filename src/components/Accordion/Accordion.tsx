@@ -1,4 +1,4 @@
-import React, { useState, useRef, useLayoutEffect } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { cn } from '../../utils';
 
@@ -7,7 +7,7 @@ const accordionStyles = `
   block
   w-full
   text-left
-  border-b-[1px]
+  border-b
   border-b-gray-300
 `;
 
@@ -43,7 +43,7 @@ type Props = {
   // closedIcon: ReactNode;
 };
 
-function useDimensions(): [RefObject<HTMLDivElement>, Partial<DOMRect>] {
+function useDimensions(): [RefObject<HTMLDivElement | null>, Partial<DOMRect>] {
   const [dimensions, setDimensions] = useState<Partial<DOMRect>>({ height: 0, width: 0 });
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
