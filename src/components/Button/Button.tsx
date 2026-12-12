@@ -10,7 +10,7 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
-const baseBtnStyles = 'px-4 py-2 rounded-md border-[1px]';
+const baseBtnStyles = 'px-4 py-2 rounded-md border';
 
 const btnStyles = (variant: Props['variant']) => ({
   primary: 'bg-blue-500 border-blue-500 text-white hover:bg-blue-800 hover:border-blue-800',
