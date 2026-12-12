@@ -36,7 +36,8 @@ export interface DragOptions {
  * drag is swallowed.
  */
 export function useDrag(
-  ref: RefObject<HTMLElement | null>,
+  /** A ref, or the element itself (pass element state when it mounts late, e.g. in a portal). */
+  target: RefObject<HTMLElement | null> | HTMLElement | null,
   handlers: DragHandlers,
   { axis = 'x', threshold = 5 }: DragOptions = {},
 ) {
@@ -46,7 +47,7 @@ export function useDrag(
   });
 
   useEffect(() => {
-    const el = ref.current;
+    const el = target && 'current' in target ? target.current : target;
     if (!el) return;
     const tracker = createVelocityTracker();
     let pointerId: number | null = null;
@@ -126,5 +127,5 @@ export function useDrag(
       el.removeEventListener('click', onClick, true);
       el.removeEventListener('dragstart', onDragStartNative);
     };
-  }, [ref, axis, threshold]);
+  }, [target, axis, threshold]);
 }
