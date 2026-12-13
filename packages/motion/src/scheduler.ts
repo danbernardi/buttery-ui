@@ -14,7 +14,7 @@ declare const requestAnimationFrame: (callback: (time: number) => void) => numbe
 declare const performance: { now(): number };
 
 /**
- * The default scheduler:the browser's animation frame and its timestamp.
+ * The default scheduler: the browser's animation frame and its timestamp.
  *
  * Browser globals are only touched when a frame is requested, never at import,
  * so importing the package is safe in server rendering.
@@ -112,7 +112,11 @@ function createLoop(scheduler: Scheduler): Loop {
 
   const tick = (time: number) => {
     requested = false;
-    // Frame timestamps can lag the clock read by an input handler; time never runs backwards.
+    // A frame's timestamp (its vsync) can be earlier than a clock reading taken by an input
+    // handler just before it, when that handler started motion from Rest. Clamping keeps loop
+    // time from running backwards; it loses no motion, because a Spring's curve starts at the
+    // time its Target was set, so a frame stamped before that moment rightly draws the start
+    // position, and the next frame advances by the full time since the Target was set.
     frameTime = Math.max(frameTime, time);
     for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
     if (jobs.size) request();
@@ -128,7 +132,9 @@ function createLoop(scheduler: Scheduler): Loop {
   return {
     time() {
       // While idle, time is read from the clock; while running, it stays at the last frame's
-      // time, so every reading between two frames agrees with what was last drawn.
+      // time, so every reading between two frames agrees with what was last drawn. A Target set
+      // between frames (e.g. from an input handler) therefore starts from the last frame drawn,
+      // and the next frame advances it by the whole frame interval: no frame of motion is lost.
       if (!jobs.size) frameTime = Math.max(frameTime, scheduler.now());
       return frameTime;
     },

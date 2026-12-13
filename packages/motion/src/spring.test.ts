@@ -230,6 +230,67 @@ describe('frame loop', () => {
     expect(b.value).toBe(a.value);
   });
 
+  /** A scheduler whose clock is set by hand, with frames run at any timestamp, like a browser's. */
+  function manualScheduler() {
+    let pending: ((time: number) => void)[] = [];
+    const scheduler = {
+      clock: 0,
+      now: () => scheduler.clock,
+      requestFrame: (callback: (time: number) => void) => void pending.push(callback),
+      frame(time: number) {
+        const callbacks = pending;
+        pending = [];
+        callbacks.forEach((callback) => callback(time));
+      },
+    };
+    return scheduler;
+  }
+
+  it('starts a Target set between frames from the last frame drawn, losing no motion', () => {
+    // An input handler runs 8ms after the last frame; the next frame comes at 116.
+    const scheduler = manualScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(1);
+    scheduler.frame(0);
+    scheduler.frame(100);
+    const drawn = s.value;
+    scheduler.clock = 108;
+    s.setTarget(-1);
+    expect(s.value).toBeCloseTo(drawn, 12);
+    scheduler.frame(116);
+
+    // The same Retarget, on a spring that never saw the input's clock reading: it was
+    // Retargeted at the 100ms frame, and the next frame advances it the full 16ms.
+    const reference = createTestScheduler({ frameDuration: 100 });
+    const r = spring(0, wobbly, { scheduler: reference });
+    r.setTarget(1);
+    reference.frame();
+    r.setTarget(-1);
+    reference.frame(16);
+    expect(s.value).toBeCloseTo(r.value, 12);
+    expect(s.value).not.toBe(drawn);
+  });
+
+  it('never runs time backwards when a frame timestamp lags the clock read by an input handler', () => {
+    // From Rest, an input handler at 108 sets a Target; the browser then runs a frame whose
+    // timestamp (its vsync, 104) is earlier than that reading.
+    const scheduler = manualScheduler();
+    const a = spring(0, wobbly, { scheduler });
+    scheduler.clock = 108;
+    a.setTarget(1);
+    scheduler.frame(104);
+    // Nothing moves before the moment the Target was set, and nothing jumps backwards.
+    expect(a.value).toBe(0);
+    expect(a.velocity).toBe(0);
+    scheduler.frame(120);
+    // From then on the motion is exactly as long as the time since the Target was set.
+    const reference = createTestScheduler();
+    const r = spring(0, wobbly, { scheduler: reference });
+    r.setTarget(1);
+    reference.frame(12);
+    expect(a.value).toBeCloseTo(r.value, 12);
+  });
+
   it('keeps springs on different schedulers apart', () => {
     const one = createTestScheduler();
     const two = createTestScheduler();
