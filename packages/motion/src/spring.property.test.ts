@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createTestScheduler, spring, type PhysicsSetting } from './index.js';
+import { createTestScheduler, spring } from './index.js';
 
-const setting: fc.Arbitrary<PhysicsSetting> = fc.record({
+const setting = fc.record({
   stiffness: fc.double({ min: 1, max: 2000, noNaN: true }),
   damping: fc.double({ min: 0.1, max: 200, noNaN: true }),
   mass: fc.double({ min: 0.1, max: 10, noNaN: true }),

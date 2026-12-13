@@ -17,16 +17,22 @@ export interface PhysicsSetting {
   mass?: number;
 }
 
+/** Where a moving value is, and how fast it is going (units per second). */
+export interface Motion {
+  position: number;
+  velocity: number;
+}
+
 /**
  * Solve the spring for displacement d0 (= from - target) and initial velocity v0
- * after t seconds. Returns [displacement, velocity (units/s)].
+ * after t seconds. Returns the displacement from the Target as `position`.
  */
 export function solveSpring(
   { stiffness: k, damping: c, mass: m = 1 }: PhysicsSetting,
   d0: number,
   v0: number,
   t: number,
-): [number, number] {
+): Motion {
   const w0 = Math.sqrt(k / m);
   const zeta = c / (2 * Math.sqrt(k * m));
 
@@ -34,7 +40,7 @@ export function solveSpring(
     // Critically damped
     const b = v0 + w0 * d0;
     const e = Math.exp(-w0 * t);
-    return [e * (d0 + b * t), e * (v0 - w0 * b * t)];
+    return { position: e * (d0 + b * t), velocity: e * (v0 - w0 * b * t) };
   }
 
   if (zeta < 1) {
@@ -44,7 +50,10 @@ export function solveSpring(
     const e = Math.exp(-a * t);
     const cos = Math.cos(wd * t);
     const sin = Math.sin(wd * t);
-    return [e * (d0 * cos + ((v0 + a * d0) / wd) * sin), e * (v0 * cos - ((a * v0 + w0 * w0 * d0) / wd) * sin)];
+    return {
+      position: e * (d0 * cos + ((v0 + a * d0) / wd) * sin),
+      velocity: e * (v0 * cos - ((a * v0 + w0 * w0 * d0) / wd) * sin),
+    };
   }
 
   // Overdamped: sum of two decaying exponentials
@@ -55,5 +64,5 @@ export function solveSpring(
   const c1 = d0 - c2;
   const e1 = Math.exp(r1 * t);
   const e2 = Math.exp(r2 * t);
-  return [c1 * e1 + c2 * e2, r1 * c1 * e1 + r2 * c2 * e2];
+  return { position: c1 * e1 + c2 * e2, velocity: r1 * c1 * e1 + r2 * c2 * e2 };
 }

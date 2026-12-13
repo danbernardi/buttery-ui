@@ -1,10 +1,7 @@
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
-import { solveSpring, type PhysicsSetting } from './solver.js';
+import { solveSpring, type Motion, type PhysicsSetting } from './solver.js';
 
 export type { PhysicsSetting };
-
-/** How a Spring moves. For now raw physics; presets and `{ duration, bounce }` come later. */
-export type SpringSetting = PhysicsSetting;
 
 export interface SpringOptions {
   /** Where frames and time come from. Defaults to {@link animationFrameScheduler}. */
@@ -48,7 +45,7 @@ const REST_SPEED = 0.01;
  * const x = spring(0, { stiffness: 300, damping: 20 });
  * x.setTarget(100);
  */
-export function spring(initial: number, setting: SpringSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
+export function spring(initial: number, setting: PhysicsSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
   const loop = loopFor(scheduler);
   // The current curve: it left `from` at time `t0` with velocity `v0`, heading for `target`.
   let from = initial;
@@ -57,14 +54,14 @@ export function spring(initial: number, setting: SpringSetting, { scheduler = an
   let t0 = 0;
   let moving = false;
 
-  const sample = (time: number): [number, number] => {
-    if (!moving) return [target, 0];
-    const [d, v] = solveSpring(setting, from - target, v0, Math.max(0, time - t0) / 1000);
-    return [target + d, v];
+  const sample = (time: number): Motion => {
+    if (!moving) return { position: target, velocity: 0 };
+    const { position, velocity } = solveSpring(setting, from - target, v0, Math.max(0, time - t0) / 1000);
+    return { position: target + position, velocity };
   };
 
   const step: Job = (time) => {
-    const [position, velocity] = sample(time);
+    const { position, velocity } = sample(time);
     if (Math.abs(position - target) < REST_DELTA && Math.abs(velocity) < REST_SPEED) {
       moving = false;
     }
@@ -73,19 +70,19 @@ export function spring(initial: number, setting: SpringSetting, { scheduler = an
 
   return {
     get value() {
-      return sample(loop.time())[0];
+      return sample(loop.time()).position;
     },
     get velocity() {
-      return sample(loop.time())[1];
+      return sample(loop.time()).velocity;
     },
     get target() {
       return target;
     },
     setTarget(next, { velocity } = {}) {
       const time = loop.time();
-      const [position, current] = sample(time);
-      from = position;
-      v0 = velocity ?? current;
+      const motion = sample(time);
+      from = motion.position;
+      v0 = velocity ?? motion.velocity;
       t0 = time;
       target = next;
       if (!moving && (from !== target || v0 !== 0)) {
