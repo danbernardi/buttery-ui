@@ -2,4 +2,4 @@
 '@buttery-ui/motion': minor
 ---
 
-Initial package skeleton: the closed-form spring solver (`createSpring`) as an ES module with type declarations and zero runtime dependencies.
+Initial package: an ES module with type declarations, zero runtime dependencies and no import side effects, so it is safe to import in server rendering.
