@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { animationFrameScheduler, spring, type PhysicsSetting, type Scheduler, type Spring } from '@buttery-ui/motion';
+import { CENTER, FIRST_TARGET, HEIGHT, SECOND_TARGET, WIDTH, translate, type Point } from './interruptPlaygroundLayout';
 
-const WIDTH = 640;
-const HEIGHT = 360;
 const TRAIL_MS = 1200;
 /** Several visible wobbles, so the momentum carried through a Retarget is easy to see. */
 const WOBBLY: PhysicsSetting = { stiffness: 300, damping: 14 };
 
-interface Engine {
+/**
+ * An x/y pair of Springs, set together by hand. A temporary stand-in until the package
+ * has `group()` (ADR 0002): don't copy this as the pattern.
+ */
+interface Axes {
   x: Spring;
   y: Spring;
+}
+
+interface Engine {
+  axes: Axes;
+  /** Draws the dot (and its trail) where the Springs are now. */
+  draw(time: number): void;
 }
 
 export interface InterruptPlaygroundProps {
   /** Physics of both the x and y Springs. */
   setting?: PhysicsSetting;
-  /** How long the "Interrupt" button waits before setting the second Target, in ms. */
-  interruptAfter?: number;
+  /** How long the "Retarget at …ms" button waits before setting the second Target, in ms. */
+  retargetAfter?: number;
 }
 
 /**
@@ -28,33 +37,32 @@ export interface InterruptPlaygroundProps {
  * share one scheduler, which wraps the default one to draw after every engine
  * frame. Nothing runs, and nothing re-renders, while the dot is at Rest.
  */
-export function InterruptPlayground({ setting = WOBBLY, interruptAfter = 150 }: InterruptPlaygroundProps) {
+export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150 }: InterruptPlaygroundProps) {
   const dotRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
   const trailRef = useRef<SVGPolylineElement>(null);
   /** Positions drawn recently, for the trail. */
-  const trail = useRef<{ t: number; x: number; y: number }[]>([]);
+  const trail = useRef<(Point & { t: number })[]>([]);
   const [engine, setEngine] = useState<Engine | null>(null);
-  /** The pending second click of "Interrupt", cancelled by any other input. */
-  const pendingInterrupt = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** The pending second Target of "Retarget at …ms", cancelled by any other input. */
+  const pendingRetarget = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useEffect(() => () => clearTimeout(pendingInterrupt.current), []);
+  useEffect(() => () => clearTimeout(pendingRetarget.current), []);
 
   useEffect(() => {
     const draw = (time: number) => {
       const dot = dotRef.current;
       if (!dot) return;
-      const x = next.x.value;
-      const y = next.y.value;
-      dot.style.transform = `translate(${x}px, ${y}px)`;
-      dot.dataset.x = x.toFixed(1);
-      dot.dataset.y = y.toFixed(1);
+      const point = { x: axes.x.value, y: axes.y.value };
+      dot.style.transform = translate(point);
       const points = trail.current;
-      points.push({ t: time, x, y });
+      points.push({ t: time, ...point });
       while (points.length && points[0].t < time - TRAIL_MS) points.shift();
       trailRef.current?.setAttribute('points', points.map((p) => `${p.x},${p.y}`).join(' '));
     };
-    // Frames come from the browser as usual; after the engine's frame, draw what it computed.
+    // A temporary stand-in until the package has `draw()` (ADR 0001): frames come from the
+    // browser as usual, and after the engine's frame we draw what it computed. Don't copy
+    // this as the pattern.
     const scheduler: Scheduler = {
       now: animationFrameScheduler.now,
       requestFrame: (callback) =>
@@ -63,56 +71,50 @@ export function InterruptPlayground({ setting = WOBBLY, interruptAfter = 150 }: 
           draw(time);
         }),
     };
-    const next: Engine = {
-      x: spring(WIDTH / 2, setting, { scheduler }),
-      y: spring(HEIGHT / 2, setting, { scheduler }),
+    const axes: Axes = {
+      x: spring(CENTER.x, setting, { scheduler }),
+      y: spring(CENTER.y, setting, { scheduler }),
     };
     draw(animationFrameScheduler.now());
-    setEngine(next);
+    setEngine({ axes, draw });
     return () => {
       // Park the springs so their last frame draws nothing after unmount.
-      next.x.jump(next.x.target);
-      next.y.jump(next.y.target);
+      axes.x.jump(axes.x.target);
+      axes.y.jump(axes.y.target);
     };
   }, [setting]);
 
-  const sendTo = (x: number, y: number) => {
+  const sendTo = ({ x, y }: Point) => {
     if (!engine) return;
-    engine.x.setTarget(x);
-    engine.y.setTarget(y);
+    engine.axes.x.setTarget(x);
+    engine.axes.y.setTarget(y);
     const target = targetRef.current;
     if (target) {
-      target.style.transform = `translate(${x}px, ${y}px)`;
+      target.style.transform = translate({ x, y });
       target.style.opacity = '1';
     }
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    clearTimeout(pendingInterrupt.current);
+    clearTimeout(pendingRetarget.current);
     const rect = event.currentTarget.getBoundingClientRect();
-    sendTo(event.clientX - rect.left, event.clientY - rect.top);
+    sendTo({ x: event.clientX - rect.left, y: event.clientY - rect.top });
   };
 
-  const autoInterrupt = () => {
-    clearTimeout(pendingInterrupt.current);
-    sendTo(WIDTH - 60, 60);
-    pendingInterrupt.current = setTimeout(() => sendTo(WIDTH - 60, HEIGHT - 60), interruptAfter);
+  const retargetMidFlight = () => {
+    clearTimeout(pendingRetarget.current);
+    sendTo(FIRST_TARGET);
+    pendingRetarget.current = setTimeout(() => sendTo(SECOND_TARGET), retargetAfter);
   };
 
   const reset = () => {
-    clearTimeout(pendingInterrupt.current);
+    clearTimeout(pendingRetarget.current);
     if (!engine) return;
-    engine.x.jump(WIDTH / 2);
-    engine.y.jump(HEIGHT / 2);
+    engine.axes.x.jump(CENTER.x);
+    engine.axes.y.jump(CENTER.y);
     trail.current = [];
     if (targetRef.current) targetRef.current.style.opacity = '0';
-    const dot = dotRef.current;
-    if (dot) {
-      dot.style.transform = `translate(${WIDTH / 2}px, ${HEIGHT / 2}px)`;
-      dot.dataset.x = (WIDTH / 2).toFixed(1);
-      dot.dataset.y = (HEIGHT / 2).toFixed(1);
-    }
-    trailRef.current?.setAttribute('points', '');
+    engine.draw(animationFrameScheduler.now());
   };
 
   return (
@@ -134,10 +136,10 @@ export function InterruptPlayground({ setting = WOBBLY, interruptAfter = 150 }: 
           </button>
           <button
             type="button"
-            onClick={autoInterrupt}
+            onClick={retargetMidFlight}
             className="cursor-pointer rounded-full bg-neutral-900 px-4 py-2 text-sm font-medium text-white active:scale-95"
           >
-            Interrupt at {interruptAfter}ms
+            Retarget at {retargetAfter}ms
           </button>
         </div>
       </div>
@@ -159,9 +161,10 @@ export function InterruptPlayground({ setting = WOBBLY, interruptAfter = 150 }: 
         />
         <div
           ref={dotRef}
-          data-testid="dot"
+          role="img"
+          aria-label="Dot"
           className="pointer-events-none absolute top-0 left-0 -mt-4 -ml-4 size-8 rounded-full bg-amber-400 shadow-lg"
-          style={{ transform: `translate(${WIDTH / 2}px, ${HEIGHT / 2}px)` }}
+          style={{ transform: translate(CENTER) }}
         />
       </div>
       <p className="mt-2 text-xs text-neutral-500">
