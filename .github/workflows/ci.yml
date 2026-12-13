@@ -23,7 +23,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm --filter @buttery-ui/motion typecheck
-      - name: Test
+      - name: Test (100% coverage of the spring math and frame loop)
         run: pnpm motion:test
       - name: Build (ESM + .d.ts)
         run: pnpm motion:build

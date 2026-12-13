@@ -12,7 +12,7 @@
     "build-storybook": "storybook build",
     "test": "vitest",
     "motion:build": "pnpm --filter @buttery-ui/motion build",
-    "motion:test": "pnpm --filter @buttery-ui/motion test --run",
+    "motion:test": "pnpm --filter @buttery-ui/motion test --run --coverage",
     "motion:size": "pnpm --filter @buttery-ui/motion size",
     "changeset": "changeset",
     "version-packages": "changeset version",
