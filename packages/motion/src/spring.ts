@@ -1,132 +1,103 @@
-/**
- * Closed-form damped harmonic oscillator.
- *
- * We solve m·x'' = -k·(x - target) - c·x' analytically instead of stepping it,
- * so the position at time t is exact no matter how often (or how unevenly)
- * frames arrive. Retargeting samples the current position + velocity and
- * restarts the analytic curve from there, so momentum carries through.
- */
+import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
+import { solveSpring, type PhysicsSetting } from './solver.js';
 
-export interface SpringConfig {
-  stiffness: number;
-  damping: number;
-  mass?: number;
+export type { PhysicsSetting };
+
+/** How a Spring moves. For now raw physics; presets and `{ duration, bounce }` come later. */
+export type SpringSetting = PhysicsSetting;
+
+export interface SpringOptions {
+  /** Where frames and time come from. Defaults to {@link animationFrameScheduler}. */
+  scheduler?: Scheduler;
 }
 
-export interface SpringSample {
-  position: number;
-  velocity: number;
+export interface SetTargetOptions {
+  /**
+   * Velocity to start from, in units per second, instead of the current one:
+   * a Velocity handoff, e.g. from a pointer Release.
+   */
+  velocity?: number;
 }
 
-export interface SpringPrecision {
-  /** Distance from target considered "arrived" (in the value's own units). */
-  restDelta?: number;
-  /** Speed considered "stopped" (units per second). */
-  restSpeed?: number;
-}
-
-/**
- * Solve the spring for displacement d0 (= from - target) and initial velocity v0
- * after t seconds. Returns displacement + velocity (units/s).
- */
-export function solveSpring(
-  { stiffness: k, damping: c, mass: m = 1 }: SpringConfig,
-  d0: number,
-  v0: number,
-  t: number,
-): SpringSample {
-  const w0 = Math.sqrt(k / m);
-  const zeta = c / (2 * Math.sqrt(k * m));
-
-  if (Math.abs(zeta - 1) < 1e-6) {
-    // Critically damped
-    const b = v0 + w0 * d0;
-    const e = Math.exp(-w0 * t);
-    return { position: e * (d0 + b * t), velocity: e * (v0 - w0 * b * t) };
-  }
-
-  if (zeta < 1) {
-    // Underdamped: oscillates around the target
-    const a = zeta * w0;
-    const wd = w0 * Math.sqrt(1 - zeta * zeta);
-    const e = Math.exp(-a * t);
-    const cos = Math.cos(wd * t);
-    const sin = Math.sin(wd * t);
-    return {
-      position: e * (d0 * cos + ((v0 + a * d0) / wd) * sin),
-      velocity: e * (v0 * cos - ((a * v0 + w0 * w0 * d0) / wd) * sin),
-    };
-  }
-
-  // Overdamped: sum of two decaying exponentials
-  const s = w0 * Math.sqrt(zeta * zeta - 1);
-  const r1 = -zeta * w0 + s;
-  const r2 = -zeta * w0 - s;
-  const c2 = (v0 - r1 * d0) / (r2 - r1);
-  const c1 = d0 - c2;
-  const e1 = Math.exp(r1 * t);
-  const e2 = Math.exp(r2 * t);
-  return { position: c1 * e1 + c2 * e2, velocity: r1 * c1 * e1 + r2 * c2 * e2 };
-}
-
+/** A number that moves toward its Target with damped spring physics. */
 export interface Spring {
-  /** Position + velocity at `now` (ms, same clock you pass everywhere else). */
-  sample(now: number): SpringSample;
-  /** Retarget mid-flight. Keeps current position and velocity unless `velocity` overrides it. */
-  setTarget(target: number, now: number, velocity?: number): void;
-  /** Swap physics mid-flight without a jump. */
-  setConfig(config: SpringConfig, now: number): void;
-  /** Teleport, no animation. */
-  jump(value: number, now: number): void;
-  isAtRest(now: number): boolean;
+  /** The current value, as of the current frame. */
+  readonly value: number;
+  /** The current velocity in units per second, as of the current frame. */
+  readonly velocity: number;
+  /** The value the Spring is moving toward. */
   readonly target: number;
+  /**
+   * Sets a new Target. A moving Spring continues from its current position and
+   * velocity (a Retarget), so there is never a jump in motion.
+   */
+  setTarget(target: number, options?: SetTargetOptions): void;
+  /** Moves straight to `value` with zero velocity and no motion (a Jump), at Rest. */
+  jump(value: number): void;
 }
 
-export function createSpring(
-  initial: number,
-  config: SpringConfig,
-  { restDelta = 0.001, restSpeed = 0.01 }: SpringPrecision = {},
-): Spring {
-  let cfg = config;
+/** Distance from the Target that counts as arrived, in the value's own units. */
+const REST_DELTA = 0.001;
+/** Speed that counts as stopped, in units per second. */
+const REST_SPEED = 0.01;
+
+/**
+ * Creates a Spring at Rest at `initial`.
+ *
+ * @example
+ * const x = spring(0, { stiffness: 300, damping: 20 });
+ * x.setTarget(100);
+ */
+export function spring(initial: number, setting: SpringSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
+  const loop = loopFor(scheduler);
+  // The current curve: it left `from` at time `t0` with velocity `v0`, heading for `target`.
   let from = initial;
   let target = initial;
   let v0 = 0;
   let t0 = 0;
+  let moving = false;
 
-  const sample = (now: number): SpringSample => {
-    const t = Math.max(0, now - t0) / 1000;
-    const { position, velocity } = solveSpring(cfg, from - target, v0, t);
-    return { position: target + position, velocity };
+  const sample = (time: number): [number, number] => {
+    if (!moving) return [target, 0];
+    const [d, v] = solveSpring(setting, from - target, v0, Math.max(0, time - t0) / 1000);
+    return [target + d, v];
   };
 
-  const restart = (now: number, nextVelocity?: number) => {
-    const s = sample(now);
-    from = s.position;
-    v0 = nextVelocity ?? s.velocity;
-    t0 = now;
+  const step: Job = (time) => {
+    const [position, velocity] = sample(time);
+    if (Math.abs(position - target) < REST_DELTA && Math.abs(velocity) < REST_SPEED) {
+      moving = false;
+    }
+    return moving;
   };
 
   return {
-    sample,
-    setTarget(next, now, velocity) {
-      restart(now, velocity);
-      target = next;
+    get value() {
+      return sample(loop.time())[0];
     },
-    setConfig(next, now) {
-      restart(now);
-      cfg = next;
-    },
-    jump(value, now) {
-      from = target = value;
-      v0 = 0;
-      t0 = now;
-    },
-    isAtRest(now) {
-      const s = sample(now);
-      return Math.abs(s.position - target) < restDelta && Math.abs(s.velocity) < restSpeed;
+    get velocity() {
+      return sample(loop.time())[1];
     },
     get target() {
       return target;
+    },
+    setTarget(next, { velocity } = {}) {
+      const time = loop.time();
+      const [position, current] = sample(time);
+      from = position;
+      v0 = velocity ?? current;
+      t0 = time;
+      target = next;
+      if (!moving && (from !== target || v0 !== 0)) {
+        moving = true;
+        loop.start(step);
+      }
+    },
+    jump(value) {
+      from = target = value;
+      v0 = 0;
+      // At Rest from now on; the loop drops this spring on its next frame.
+      moving = false;
     },
   };
 }

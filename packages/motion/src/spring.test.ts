@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { createSpring, type SpringConfig } from './index.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { animationFrameScheduler, createTestScheduler, spring, type PhysicsSetting, type Scheduler } from './index.js';
 
 /** Reference: tiny-step RK4 integration of m·x'' = -k·x - c·x' (x = displacement from target). */
-function integrate({ stiffness: k, damping: c, mass: m = 1 }: SpringConfig, d0: number, v0: number, t: number) {
+function integrate({ stiffness: k, damping: c, mass: m = 1 }: PhysicsSetting, d0: number, v0: number, t: number) {
   const accel = (x: number, v: number) => (-k * x - c * v) / m;
   const h = 1e-5;
   let x = d0;
@@ -18,12 +18,11 @@ function integrate({ stiffness: k, damping: c, mass: m = 1 }: SpringConfig, d0: 
   return { position: x, velocity: v };
 }
 
-const wobbly: SpringConfig = { stiffness: 300, damping: 14, mass: 1 };
-const springy: SpringConfig = { stiffness: 400, damping: 30, mass: 1 };
-const stiff: SpringConfig = { stiffness: 700, damping: 55, mass: 1 };
-const heavy: SpringConfig = { stiffness: 120, damping: 22, mass: 1 };
+const wobbly: PhysicsSetting = { stiffness: 300, damping: 14, mass: 1 };
+const springy: PhysicsSetting = { stiffness: 400, damping: 30, mass: 1 };
+const stiff: PhysicsSetting = { stiffness: 700, damping: 55, mass: 1 };
 
-const regimes: [string, SpringConfig][] = [
+const regimes: [string, PhysicsSetting][] = [
   ['underdamped (several wobbles)', wobbly],
   ['underdamped (one overshoot)', springy],
   ['critically damped', { stiffness: 100, damping: 20, mass: 1 }],
@@ -31,95 +30,242 @@ const regimes: [string, SpringConfig][] = [
   ['heavy mass', { stiffness: 200, damping: 10, mass: 3 }],
 ];
 
+/** Runs frames until nothing is animating (or a generous limit passes). */
+function settle(scheduler: ReturnType<typeof createTestScheduler>) {
+  for (let i = 0; i < 10_000 && scheduler.pendingFrames > 0; i++) scheduler.frame();
+}
+
 describe('spring accuracy', () => {
-  it.each(regimes)('matches numerical RK4 integration: %s', (_, config) => {
-    // Start 1 below a target of 0, moving at 4 units/s toward and past it.
-    const spring = createSpring(-1, config);
-    spring.setTarget(0, 0, 4);
-    for (const t of [0.016, 0.1, 0.25, 0.6]) {
-      const exact = spring.sample(t * 1000);
-      const ref = integrate(config, -1, 4, t);
-      expect(exact.position).toBeCloseTo(ref.position, 5);
-      expect(exact.velocity).toBeCloseTo(ref.velocity, 4);
+  it.each(regimes)('matches numerical RK4 integration, read through the frame loop: %s', (_, setting) => {
+    const scheduler = createTestScheduler({ frameDuration: 4 });
+    // Start 1 below a Target of 0, handed a velocity of 4 units/s toward and past it.
+    const s = spring(-1, setting, { scheduler });
+    s.setTarget(0, { velocity: 4 });
+    expect(s.value).toBe(-1);
+    expect(s.velocity).toBe(4);
+    let elapsed = 0;
+    for (const t of [16, 100, 248, 400]) {
+      scheduler.advance(t - elapsed);
+      elapsed = t;
+      const ref = integrate(setting, -1, 4, t / 1000);
+      expect(s.value).toBeCloseTo(ref.position, 5);
+      expect(s.velocity).toBeCloseTo(ref.velocity, 4);
     }
   });
 
-  it.each(regimes)('starts at the initial state: %s', (_, config) => {
-    const spring = createSpring(-1, config);
-    spring.setTarget(0, 0, 3);
-    const s = spring.sample(0);
-    expect(s.position).toBeCloseTo(-1, 10);
-    expect(s.velocity).toBeCloseTo(3, 10);
-  });
-});
-
-describe('createSpring', () => {
-  it.each(regimes)('settles at the target: %s', (_, config) => {
-    const spring = createSpring(0, config);
-    spring.setTarget(1, 0);
-    expect(spring.isAtRest(0)).toBe(false);
-    expect(spring.isAtRest(5000)).toBe(true);
-    expect(spring.sample(5000).position).toBeCloseTo(1, 3);
-  });
-
-  it('keeps position and velocity continuous when retargeted mid-flight', () => {
-    const spring = createSpring(0, wobbly);
-    spring.setTarget(1, 0);
-    const before = spring.sample(120);
-    spring.setTarget(0, 120);
-    const after = spring.sample(120);
-    expect(after.position).toBeCloseTo(before.position, 10);
-    expect(after.velocity).toBeCloseTo(before.velocity, 10);
-    // Still heading toward the old target right after the interrupt: momentum carries.
-    expect(spring.sample(125).position).toBeGreaterThan(before.position);
+  it.each(regimes)('settles exactly at its Target and leaves the frame loop: %s', (_, setting) => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, setting, { scheduler });
+    s.setTarget(1);
+    scheduler.advance(50);
+    expect(s.value).toBeGreaterThan(0);
+    settle(scheduler);
+    expect(scheduler.pendingFrames).toBe(0);
+    expect(scheduler.time).toBeLessThan(5000);
+    expect(s.value).toBe(1);
+    expect(s.velocity).toBe(0);
   });
 
   it('gives the same result whatever the frame rate', () => {
-    // Simulate a toggle + interrupt at 120ms, sampled at 30/60/144fps and at irregular times.
-    const run = (frames: number[]) => {
-      const spring = createSpring(0, wobbly);
-      spring.setTarget(1, 0);
+    // Set a Target, Retarget 120ms in, read at 400ms; at 30/60/144fps and at irregular frame times.
+    const run = (frameTimes: number[]) => {
+      const scheduler = createTestScheduler();
+      const s = spring(0, wobbly, { scheduler });
+      s.setTarget(1);
       let interrupted = false;
-      for (const t of frames) {
+      for (const t of frameTimes) {
         if (!interrupted && t >= 120) {
-          spring.setTarget(0, 120);
+          scheduler.frame(120 - scheduler.time);
+          s.setTarget(0);
           interrupted = true;
         }
-        spring.sample(t);
+        scheduler.frame(t - scheduler.time);
       }
-      return spring.sample(400).position;
+      scheduler.frame(400 - scheduler.time);
+      return s.value;
     };
-    const fps = (hz: number) => Array.from({ length: Math.ceil((400 * hz) / 1000) }, (_, i) => (i * 1000) / hz);
-    const jittery = [0, 7, 31, 33, 90, 121, 180, 260, 399];
+    const fps = (hz: number) => Array.from({ length: Math.ceil((400 * hz) / 1000) }, (_, i) => ((i + 1) * 1000) / hz).filter((t) => t < 400);
     const expected = run(fps(60));
     expect(run(fps(30))).toBeCloseTo(expected, 10);
     expect(run(fps(144))).toBeCloseTo(expected, 10);
-    expect(run(jittery)).toBeCloseTo(expected, 10);
+    expect(run([7, 31, 33, 90, 121, 180, 260, 399])).toBeCloseTo(expected, 10);
+  });
+});
+
+describe('spring', () => {
+  it('starts at Rest at its initial value without asking for frames', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(5, wobbly, { scheduler });
+    expect(s.value).toBe(5);
+    expect(s.velocity).toBe(0);
+    expect(s.target).toBe(5);
+    s.setTarget(5);
+    expect(scheduler.pendingFrames).toBe(0);
   });
 
-  it('can be seeded with an initial velocity (e.g. a pointer release)', () => {
-    const spring = createSpring(0, springy);
-    spring.setTarget(0, 0, 10);
-    expect(spring.sample(0).velocity).toBe(10);
-    expect(spring.sample(30).position).toBeGreaterThan(0);
-    expect(spring.isAtRest(5000)).toBe(true);
+  it('continues from its current position and velocity when Retargeted mid-flight', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(1);
+    scheduler.advance(120);
+    const before = { value: s.value, velocity: s.velocity };
+    expect(before.velocity).toBeGreaterThan(0);
+
+    s.setTarget(0);
+    expect(s.target).toBe(0);
+    expect(s.value).toBe(before.value);
+    expect(s.velocity).toBe(before.velocity);
+
+    // One frame later it has barely moved, and momentum still carries it toward the old Target.
+    scheduler.frame();
+    expect(s.value).toBeGreaterThan(before.value);
+    expect(s.value - before.value).toBeLessThan(before.velocity * (1 / 60) * 1.01);
+    settle(scheduler);
+    expect(s.value).toBe(0);
   });
 
-  it('can change config mid-flight without a jump', () => {
-    const spring = createSpring(0, heavy);
-    spring.setTarget(1, 0);
-    const before = spring.sample(100);
-    spring.setConfig(stiff, 100);
-    const after = spring.sample(100);
-    expect(after.position).toBeCloseTo(before.position, 10);
-    expect(after.velocity).toBeCloseTo(before.velocity, 10);
+  it('starts from a handed-off velocity when one is given (Velocity handoff)', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, springy, { scheduler });
+    s.setTarget(0, { velocity: 10 });
+    expect(s.velocity).toBe(10);
+    scheduler.frame();
+    expect(s.value).toBeGreaterThan(0);
+    settle(scheduler);
+    expect(s.value).toBe(0);
+    expect(scheduler.pendingFrames).toBe(0);
   });
 
-  it('jump moves straight to a value and rests', () => {
-    const spring = createSpring(0, springy);
-    spring.setTarget(1, 0);
-    spring.jump(5, 50);
-    expect(spring.sample(50).position).toBe(5);
-    expect(spring.isAtRest(50)).toBe(true);
+  it('replaces the current velocity with a handed-off one mid-flight', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, springy, { scheduler });
+    s.setTarget(100);
+    scheduler.advance(50);
+    const position = s.value;
+    s.setTarget(100, { velocity: -500 });
+    expect(s.value).toBe(position);
+    expect(s.velocity).toBe(-500);
+    scheduler.frame();
+    expect(s.value).toBeLessThan(position);
+  });
+
+  it('Jumps instantly with zero velocity, and leaves the frame loop', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, springy, { scheduler });
+    s.setTarget(1);
+    scheduler.advance(50);
+    s.jump(5);
+    expect(s.value).toBe(5);
+    expect(s.velocity).toBe(0);
+    expect(s.target).toBe(5);
+    scheduler.frame();
+    expect(s.value).toBe(5);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('moves again from a Jump when given a new Target', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, springy, { scheduler });
+    s.jump(5);
+    s.setTarget(6);
+    expect(s.value).toBe(5);
+    scheduler.frame();
+    expect(s.value).toBeGreaterThan(5);
+  });
+});
+
+describe('frame loop', () => {
+  it('drives every moving spring from one shared frame request', () => {
+    const scheduler = createTestScheduler();
+    const springs = Array.from({ length: 10 }, (_, i) => spring(0, i % 2 ? wobbly : stiff, { scheduler }));
+    springs.forEach((s, i) => s.setTarget(i + 1));
+    expect(scheduler.pendingFrames).toBe(1);
+    scheduler.advance(100);
+    expect(scheduler.pendingFrames).toBe(1);
+    settle(scheduler);
+    springs.forEach((s, i) => expect(s.value).toBe(i + 1));
+  });
+
+  it('stops asking for frames for Springs at Rest, while others keep moving', () => {
+    const scheduler = createTestScheduler();
+    const fast = spring(0, stiff, { scheduler });
+    const slow = spring(0, { stiffness: 20, damping: 2 }, { scheduler });
+    fast.setTarget(1);
+    slow.setTarget(1);
+    scheduler.advance(1000);
+    expect(fast.value).toBe(1);
+    expect(fast.velocity).toBe(0);
+    expect(slow.velocity).not.toBe(0);
+    expect(scheduler.pendingFrames).toBe(1);
+    settle(scheduler);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('gives every reading between two frames the same time, even as the clock moves on', () => {
+    // A clock that ticks on every read, like a real one, with frames run by hand.
+    let clock = 0;
+    let pending: ((time: number) => void)[] = [];
+    const scheduler: Scheduler = {
+      now: () => (clock += 0.5),
+      requestFrame: (callback) => void pending.push(callback),
+    };
+    const frame = (time: number) => {
+      clock = time;
+      const callbacks = pending;
+      pending = [];
+      callbacks.forEach((callback) => callback(time));
+    };
+
+    const a = spring(0, wobbly, { scheduler });
+    const b = spring(0, wobbly, { scheduler });
+    a.setTarget(1);
+    b.setTarget(1);
+    frame(50);
+    const first = a.value;
+    expect(b.value).toBe(first);
+    expect(a.value).toBe(first);
+    expect(b.velocity).toBe(a.velocity);
+    frame(66);
+    expect(a.value).not.toBe(first);
+    expect(b.value).toBe(a.value);
+  });
+
+  it('keeps springs on different schedulers apart', () => {
+    const one = createTestScheduler();
+    const two = createTestScheduler();
+    const a = spring(0, wobbly, { scheduler: one });
+    const b = spring(0, wobbly, { scheduler: two });
+    a.setTarget(1);
+    b.setTarget(1);
+    one.advance(100);
+    expect(a.value).toBeGreaterThan(0);
+    expect(b.value).toBe(0);
+  });
+});
+
+describe('default scheduler', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('uses the browser animation frame and clock, only once something moves', () => {
+    const requestAnimationFrame = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', requestAnimationFrame);
+    vi.stubGlobal('performance', { now: () => 1000 });
+
+    const s = spring(0, wobbly);
+    expect(s.value).toBe(0);
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+
+    s.setTarget(1);
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    const tick = requestAnimationFrame.mock.calls[0][0] as (time: number) => void;
+    tick(1100);
+    expect(s.value).toBeGreaterThan(0);
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it('is the default and needs no browser globals to be imported', () => {
+    // This suite runs in plain Node: there is no requestAnimationFrame here at all.
+    expect('requestAnimationFrame' in globalThis).toBe(false);
+    expect(animationFrameScheduler).toBeDefined();
   });
 });
