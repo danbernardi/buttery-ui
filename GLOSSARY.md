@@ -1,0 +1,106 @@
+# Buttery UI
+
+A spring-based motion engine, built so that every animation can be interrupted mid-flight without a jump, plus a set of **Recipes** that show how to use it.
+
+## Language
+
+### Motion
+
+**Spring**:
+A value that moves toward its **Target** following damped spring physics, so its position and velocity are known at every instant.
+_Avoid_: Tween, animation, transition
+
+**Target**:
+The value a **Spring** is currently moving toward.
+_Avoid_: Destination, end value, to
+
+**Retarget**:
+Giving a moving **Spring** a new **Target**: it continues from its current position and velocity, with no jump and no restart.
+_Avoid_: Restart, cancel, override
+
+**Interruption**:
+Any input that changes a **Spring**'s course before it reaches **Rest**: a **Retarget**, a **Jump**, or a **Catch**.
+
+**Jump**:
+Moving a **Spring** straight to a value, with no motion and zero velocity.
+_Avoid_: Set, snap, teleport
+
+**Shift**:
+Moving a **Spring**'s position and **Target** by the same amount while keeping its velocity, so a change of reference frame (such as a layout change) causes no visible jump.
+_Avoid_: Displace, rebase, offset
+
+**Rest**:
+The state of a **Spring** that sits at its **Target**, close enough in both position and speed to count as stopped.
+_Avoid_: Done, complete, finished, idle
+
+**Group**:
+Several **Springs** that share one physics setting and are set together, counting as at **Rest** only once all of them are.
+_Avoid_: Vector spring, multi-spring
+
+**Derived value**:
+A value computed from the position and velocity of one or more **Springs** (or other **Derived values**), recomputed whenever they move.
+_Avoid_: Computed, transform, mapped value
+
+**Effect**:
+A ready-made **Derived value** driven by velocity, such as stretch or tilt, that makes motion feel physical.
+_Avoid_: Modifier, filter
+
+**Preset**:
+A named spring physics setting described by how it feels (snappy, smooth, bouncy, gentle).
+_Avoid_: Temperature, easing, curve
+
+**Velocity handoff**:
+Starting a **Spring** with velocity measured elsewhere, usually from a **Release**, so motion continues instead of starting from a standstill.
+_Avoid_: Momentum transfer, inertia
+
+**Layout animation**:
+Turning a change in an element's measured position or size into spring motion from where it was to where it now is.
+_Avoid_: FLIP, auto-animate, magic move
+
+**Presence**:
+An element staying on screen after it has been removed, until its exit motion reaches **Rest**.
+_Avoid_: Exit animation, unmount delay
+
+**Time scale**:
+How fast time passes for the engine relative to real time, used to slow down, pause or step through motion.
+_Avoid_: Speed, playback rate
+
+### Gesture
+
+**Catch**:
+Pressing on an element while its **Spring** is moving, which stops it under the pointer.
+_Avoid_: Grab, interrupt
+
+**Release**:
+The end of a drag, carrying the pointer's velocity at that moment.
+_Avoid_: Drop, drag end, let go
+
+**Projection**:
+Where a **Release** would carry the element if it kept coasting; used to choose a **Snap point**.
+_Avoid_: Prediction, momentum target
+
+**Snap point**:
+One of the positions a dragged element may come to **Rest** at.
+_Avoid_: Stop, detent, anchor
+
+**Rubber band**:
+Resistance applied when a drag goes past its allowed range, so the element follows less and less the further it goes.
+_Avoid_: Overscroll, elastic, overdrag
+
+### Library
+
+**Reduced motion**:
+The mode, following the user's OS setting by default, in which **Springs** settle with no overshoot and velocity-driven effects are switched off.
+_Avoid_: Cold butter mode
+
+**Recipe**:
+A complete, documented component or interaction built on the motion engine to show one way of using it; an example to learn from, not the product.
+_Avoid_: Component library, widget
+
+**Configurator**:
+The interactive docs tool where a person tunes a spring by feel against a live preview and gets a **Snippet** back.
+_Avoid_: Visualizer, playground, editor
+
+**Snippet**:
+The short, paste-ready code the **Configurator** produces: a spring setting plus the minimum setup to use it.
+_Avoid_: Recipe, template, example
