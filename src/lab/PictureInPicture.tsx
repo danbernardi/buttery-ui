@@ -10,8 +10,8 @@ import {
   WINDOW_HEIGHT,
   WINDOW_WIDTH,
   nextCorner,
-  windowTransform,
 } from './pictureInPictureLayout';
+import { translate } from './point';
 
 export interface PictureInPictureProps {
   /** How the window springs into a corner: a Preset name, `{ duration, bounce }` or raw physics. */
@@ -45,7 +45,7 @@ export function PictureInPicture({ setting = 'smooth', deceleration = 'slippery'
     const win = windowRef.current;
     if (!win) return;
     const pos = group({ x: START.x, y: START.y }, setting);
-    const stop = draw(win, pos.springs, ({ x, y }) => ({ transform: windowTransform({ x: x.value, y: y.value }) }));
+    const stop = draw(win, pos.springs, ({ x, y }) => ({ transform: translate({ x: x.value, y: y.value }) }));
     const drag = draggable(win, { ...pos.springs, snapPoints: SNAP_POINTS, rubberBand, deceleration });
     setPosition(pos);
     return () => {
@@ -96,7 +96,7 @@ export function PictureInPicture({ setting = 'smooth', deceleration = 'slippery'
           role="img"
           aria-label="Picture-in-picture window"
           className="absolute top-0 left-0 flex cursor-grab touch-none flex-col justify-between overflow-hidden rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 shadow-2xl select-none active:cursor-grabbing"
-          style={{ width: WINDOW_WIDTH, height: WINDOW_HEIGHT, padding: MARGIN / 2, transform: windowTransform(START) }}
+          style={{ width: WINDOW_WIDTH, height: WINDOW_HEIGHT, padding: MARGIN / 2, transform: translate(START) }}
         >
           <span className="text-xs font-semibold tracking-widest text-white/80 uppercase">Now playing</span>
           <span className="h-1 overflow-hidden rounded-full bg-white/30">

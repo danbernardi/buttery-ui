@@ -1,9 +1,7 @@
 /** The layout of the interrupt playground, shared by the component and its stories. */
+import { translate, type Point } from './point';
 
-export interface Point {
-  x: number;
-  y: number;
-}
+export { translate, type Point };
 
 export const WIDTH = 640;
 export const HEIGHT = 360;
@@ -53,6 +51,3 @@ export function retargetPair(from: Point, random: Random): [Point, Point] {
     : { x: first.x + driftX, y: goUp ? bottom(random()) : top(random()) };
   return [first, second];
 }
-
-/** The CSS transform that draws something at `point`. */
-export const translate = ({ x, y }: Point) => `translate(${x}px, ${y}px)`;

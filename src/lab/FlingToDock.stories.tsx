@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
 import { FlingToDock } from './FlingToDock';
-import { BOUNDS, DOCKS, START, readPosition, type Point } from './flingToDockLayout';
+import { BOUNDS, DOCKS, START } from './flingToDockLayout';
+import type { Point } from './point';
+import { frame, from, path, positionOf, restOf, type Sample } from './storyHelpers';
 
 const meta = {
   component: FlingToDock,
@@ -13,53 +15,12 @@ type Story = StoryObj<typeof meta>;
 
 const [top] = DOCKS;
 
-/** Waits for the next frame; resolves with its time, in ms. */
-const frame = () => new Promise<number>(requestAnimationFrame);
-
-/** Where the puck is drawn. */
-const positionOf = (puck: HTMLElement) => readPosition(puck.style.transform);
-
-/** Where the puck was drawn in one frame, and that frame's time in ms. */
-interface Sample extends Point {
-  time: number;
-}
-
-/**
- * Records where the puck is drawn every frame until it has been drawn the same for several
- * frames in a row, which only happens at Rest. Returns the path, ending where it rests.
- */
-async function path(puck: HTMLElement, timeout = 4000): Promise<Sample[]> {
-  const started = performance.now();
-  const samples = [{ ...positionOf(puck), time: await frame() }];
-  let still = 0;
-  while (still < 5) {
-    if (performance.now() - started > timeout) throw new Error(`Gave up waiting for Rest at ${puck.style.transform}`);
-    const time = await frame();
-    const last = samples[samples.length - 1];
-    const now = positionOf(puck);
-    still = now.x === last.x && now.y === last.y ? still + 1 : 0;
-    samples.push({ ...now, time });
-  }
-  return samples;
-}
-
 /** The puck's speed, in px per second, between each pair of frames of `samples`. */
 const speeds = (samples: Sample[]) =>
   samples.slice(1).map((s, i) => {
     const prev = samples[i];
     return (1000 * Math.hypot(s.x - prev.x, s.y - prev.y)) / (s.time - prev.time);
   });
-
-const restOf = (samples: Sample[]): Point => {
-  const { x, y } = samples[samples.length - 1];
-  return { x, y };
-};
-
-/** Client coordinates `dx`, `dy` px from the middle of `el`. */
-function from(el: HTMLElement, dx = 0, dy = 0) {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  return { clientX: left + width / 2 + dx, clientY: top + height / 2 + dy };
-}
 
 /** Presses the puck and drags it by `step` px a frame, four times, then lets go while it moves. */
 async function fling(

@@ -1,4 +1,5 @@
 /** The layout of the picture-in-picture demo, shared by the component and its stories. */
+import type { Point } from './point';
 
 /** Size of the screen the window floats over, in px. */
 export const WIDTH = 640;
@@ -18,12 +19,6 @@ export const SNAP_POINTS = {
   y: [MARGIN, HEIGHT - WINDOW_HEIGHT - MARGIN],
 } as const;
 
-/** A position of the window's top-left corner on the screen, in px. */
-export interface Point {
-  x: number;
-  y: number;
-}
-
 /** The four corners the window docks in, clockwise from the top left. */
 export const CORNERS: readonly Point[] = [
   { x: SNAP_POINTS.x[0], y: SNAP_POINTS.y[0] },
@@ -31,18 +26,6 @@ export const CORNERS: readonly Point[] = [
   { x: SNAP_POINTS.x[1], y: SNAP_POINTS.y[1] },
   { x: SNAP_POINTS.x[0], y: SNAP_POINTS.y[1] },
 ];
-
-/** The window's transform at `point`. */
-export const windowTransform = ({ x, y }: Point) => `translate(${x}px, ${y}px)`;
-
-const POSITION = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/;
-
-/** Reads a position back from a transform written by {@link windowTransform}. */
-export function readPosition(transform: string): Point {
-  const match = POSITION.exec(transform);
-  if (!match) throw new Error(`Unexpected transform: ${transform}`);
-  return { x: Number(match[1]), y: Number(match[2]) };
-}
 
 /** The corner after the one nearest `point`, clockwise. */
 export function nextCorner(point: Point): Point {

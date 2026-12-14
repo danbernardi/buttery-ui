@@ -10,8 +10,8 @@ import {
   START,
   WIDTH,
   captureOnce,
-  puckTransform,
 } from './flingToDockLayout';
+import { translate } from './point';
 
 export interface FlingToDockProps {
   /** How the puck curves into a dock once captured: a Preset name, `{ duration, bounce }` or raw physics. */
@@ -51,7 +51,7 @@ export function FlingToDock({
     const puck = puckRef.current;
     if (!puck) return;
     const pos = group({ x: START.x, y: START.y }, setting);
-    const stopDrawing = draw(puck, pos.springs, ({ x, y }) => ({ transform: puckTransform({ x: x.value, y: y.value }) }));
+    const stopDrawing = draw(puck, pos.springs, ({ x, y }) => ({ transform: translate({ x: x.value, y: y.value }) }));
     const drag = draggable(puck, { ...pos.springs, bounds: BOUNDS, rubberBand, deceleration });
     // The capture rule of the throw in flight, if any: armed on Release, dropped on a capture or a press.
     let capture: ReturnType<typeof captureOnce> | null = null;
@@ -139,7 +139,7 @@ export function FlingToDock({
           role="img"
           aria-label="Puck"
           className="absolute top-0 left-0 cursor-grab touch-none rounded-full bg-gradient-to-br from-amber-300 to-orange-500 shadow-2xl select-none active:cursor-grabbing"
-          style={{ width: PUCK, height: PUCK, transform: puckTransform(START) }}
+          style={{ width: PUCK, height: PUCK, transform: translate(START) }}
         />
       </div>
     </div>

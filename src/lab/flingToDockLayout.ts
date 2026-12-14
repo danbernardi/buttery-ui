@@ -1,4 +1,5 @@
 /** The layout of the fling-to-dock demo, shared by the component and its stories. */
+import type { Point } from './point';
 
 /** Size of the stage the puck is thrown across, in px. */
 export const WIDTH = 640;
@@ -13,12 +14,6 @@ export const BOUNDS = {
   x: { min: MARGIN, max: WIDTH - PUCK - MARGIN },
   y: { min: MARGIN, max: HEIGHT - PUCK - MARGIN },
 } as const;
-
-/** A position of the puck's top-left corner on the stage, in px. */
-export interface Point {
-  x: number;
-  y: number;
-}
 
 /** A place the puck can be captured by, and comes to Rest in. */
 export interface Dock extends Point {
@@ -62,16 +57,4 @@ export function captureOnce(docks: readonly Point[], radius: number, from: Point
     if (nearest !== undefined) captured = true;
     return nearest;
   };
-}
-
-/** The puck's transform at `point`. */
-export const puckTransform = ({ x, y }: Point) => `translate(${x}px, ${y}px)`;
-
-const POSITION = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/;
-
-/** Reads a position back from a transform written by {@link puckTransform}. */
-export function readPosition(transform: string): Point {
-  const match = POSITION.exec(transform);
-  if (!match) throw new Error(`Unexpected transform: ${transform}`);
-  return { x: Number(match[1]), y: Number(match[2]) };
 }

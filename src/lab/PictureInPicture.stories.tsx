@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
 import { PictureInPicture } from './PictureInPicture';
-import { CORNERS, readPosition, type Point } from './pictureInPictureLayout';
+import { CORNERS } from './pictureInPictureLayout';
+import { frame, from, positionOf, rest } from './storyHelpers';
 
 const meta = {
   component: PictureInPicture,
@@ -12,34 +13,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const [topLeft, topRight, bottomRight] = CORNERS;
-
-const frame = () => new Promise(requestAnimationFrame);
-
-/** Where the window is drawn. */
-const positionOf = (win: HTMLElement) => readPosition(win.style.transform);
-
-/**
- * Waits until the window has been drawn the same for several frames in a row, which only
- * happens at Rest, and returns where it rests.
- */
-async function rest(win: HTMLElement, timeout = 4000): Promise<Point> {
-  const started = performance.now();
-  let still = 0;
-  let last = win.style.transform;
-  while (still < 5) {
-    if (performance.now() - started > timeout) throw new Error(`Gave up waiting for Rest at ${win.style.transform}`);
-    await frame();
-    still = win.style.transform === last ? still + 1 : 0;
-    last = win.style.transform;
-  }
-  return positionOf(win);
-}
-
-/** Client coordinates `dx`, `dy` px from the middle of `el`. */
-function from(el: HTMLElement, dx = 0, dy = 0) {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  return { clientX: left + width / 2 + dx, clientY: top + height / 2 + dy };
-}
 
 /** The window docked in the bottom-right corner. */
 export const Default: Story = {
