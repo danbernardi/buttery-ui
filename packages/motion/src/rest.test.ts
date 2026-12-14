@@ -32,7 +32,10 @@ function expectRestWhenVisiblyStopped(frames: Frame[], target: number, visible: 
   // The settle onto the Target is too small to see.
   expect(Math.abs(beforeRest.value - target)).toBeLessThan(visible);
   // It stopped soon after it was last seen moving: the last frame it was visibly off its Target.
-  const lastVisible = frames.findLastIndex((f) => Math.abs(f.value - target) >= visible);
+  let lastVisible = -1;
+  frames.forEach((f, i) => {
+    if (Math.abs(f.value - target) >= visible) lastVisible = i;
+  });
   const stillFrom = frames[lastVisible + 1].time;
   expect(rest.time - stillFrom).toBeLessThan(within);
 }

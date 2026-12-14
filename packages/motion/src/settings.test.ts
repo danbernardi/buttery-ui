@@ -74,6 +74,22 @@ describe('spring settings', () => {
     expect(run(physics).values).toEqual(run('bouncy').values);
   });
 
+  it('accepts all three forms when the setting changes mid-flight', () => {
+    const midFlight = (next: SpringSetting) => {
+      const scheduler = createTestScheduler();
+      const s = spring(0, 'snappy', { scheduler });
+      s.setTarget(100);
+      scheduler.advance(50);
+      s.setSetting(next);
+      scheduler.advance(200);
+      return s.value;
+    };
+    const { duration, bounce } = presets.bouncy;
+    expect(midFlight('bouncy')).toBe(midFlight(toPhysics('bouncy')));
+    expect(midFlight({ duration, bounce })).toBe(midFlight('bouncy'));
+    expect(midFlight('bouncy')).not.toBe(midFlight('snappy'));
+  });
+
   it('defaults to smooth', () => {
     expect(run().values).toEqual(run('smooth').values);
   });

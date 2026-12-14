@@ -62,3 +62,79 @@ describe('Retarget (property)', () => {
     );
   });
 });
+
+describe('changing the setting mid-flight (property)', () => {
+  it('keeps position and velocity continuous, then follows the new physics', () => {
+    fc.assert(
+      fc.property(
+        setting,
+        setting,
+        position,
+        position,
+        fc.double({ min: 0, max: 1500, noNaN: true }),
+        (first, second, initial, target, changeAt) => {
+          const scheduler = createTestScheduler();
+          const s = spring(initial, first, { scheduler });
+          s.setTarget(target);
+          scheduler.advance(changeAt);
+
+          const before = { value: s.value, velocity: s.velocity };
+          s.setSetting(second);
+          const after = { value: s.value, velocity: s.velocity };
+          const scale = Math.max(1, Math.abs(initial), Math.abs(target), Math.abs(before.velocity));
+          expect(Math.abs(after.value - before.value)).toBeLessThanOrEqual(1e-9 * scale);
+          expect(Math.abs(after.velocity - before.velocity)).toBeLessThanOrEqual(1e-9 * scale);
+          expect(s.target).toBe(target);
+
+          // It continues exactly as a Spring with the new setting, handed the same state, would.
+          const reference = createTestScheduler();
+          const r = spring(after.value, second, { scheduler: reference });
+          r.setTarget(target, { velocity: after.velocity });
+          scheduler.advance(50);
+          reference.advance(50);
+          // (Unless one of them settled onto its Target in that frame and the other did not yet.)
+          const settled = (s.velocity === 0) !== (r.velocity === 0);
+          expect(Math.abs(s.value - r.value)).toBeLessThanOrEqual(settled ? REST_DELTA : 1e-9 * scale);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});
+
+describe('Shift (property)', () => {
+  it('keeps velocity exactly and moves position and Target by the same amount, now and later', () => {
+    fc.assert(
+      fc.property(
+        setting,
+        position,
+        position,
+        fc.double({ min: 0, max: 1500, noNaN: true }),
+        fc.double({ min: -1000, max: 1000, noNaN: true }),
+        ({ stiffness, damping, mass }, initial, target, shiftAt, delta) => {
+          // Two identical Springs; one is Shifted, the other is its unshifted twin.
+          const scheduler = createTestScheduler();
+          const shifted = spring(initial, { stiffness, damping, mass }, { scheduler });
+          const twin = spring(initial, { stiffness, damping, mass }, { scheduler });
+          shifted.setTarget(target);
+          twin.setTarget(target);
+          scheduler.advance(shiftAt);
+
+          shifted.shift(delta);
+          const scale = Math.max(1, Math.abs(initial), Math.abs(target), Math.abs(delta));
+          const check = () => {
+            expect(shifted.velocity).toBe(twin.velocity);
+            expect(Math.abs(shifted.value - (twin.value + delta))).toBeLessThanOrEqual(1e-12 * scale);
+            expect(Math.abs(shifted.target - (twin.target + delta))).toBeLessThanOrEqual(1e-12 * scale);
+          };
+          check();
+          for (const ms of [1, 16, 100, 1000]) {
+            scheduler.advance(ms);
+            check();
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});

@@ -132,3 +132,54 @@ export const ResetJumps: Story = {
     await expect(dot.style.transform).toBe(translate(CENTER));
   },
 };
+
+/**
+ * Slow motion runs engine time at a quarter speed: long after the dot would have settled
+ * at full speed, it is still on its way. Turned off mid-flight, it carries on with no jump.
+ */
+export const SlowMotion: Story = {
+  play: async ({ canvas, userEvent }) => {
+    const dot = canvas.getByRole('img', { name: 'Dot' });
+    const slowMotion = canvas.getByRole('button', { name: /slow motion/i });
+    await userEvent.click(slowMotion);
+    await expect(slowMotion).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(canvas.getByRole('button', { name: /retarget at/i }));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    // Still moving: drawn somewhere new within a few frames.
+    const before = drawnAt(dot);
+    const path = await watchDot(dot, (p) => translate(p) !== translate(before));
+    await expect(path.length).toBeLessThan(10);
+    // Back at full speed, it comes to Rest at the second Target.
+    await userEvent.click(slowMotion);
+    await expect(slowMotion).toHaveAttribute('aria-pressed', 'false');
+    await watchDot(dot, untilAt(SECOND_TARGET));
+  },
+};
+
+/** Pause freezes the dot; Step moves it one frame at a time, and Resume lets it carry on. */
+export const PauseAndStep: Story = {
+  play: async ({ canvas, userEvent }) => {
+    const dot = canvas.getByRole('img', { name: 'Dot' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Pause' }));
+    await userEvent.click(canvas.getByRole('button', { name: /retarget at/i }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Paused: the Targets are set, but the dot has not moved.
+    await expect(dot.style.transform).toBe(translate(CENTER));
+
+    const step = canvas.getByRole('button', { name: 'Step' });
+    await userEvent.click(step);
+    const first = drawnAt(dot);
+    await expect(translate(first)).not.toBe(translate(CENTER));
+    await userEvent.click(step);
+    const second = drawnAt(dot);
+    await expect(translate(second)).not.toBe(translate(first));
+    // Two frames are a small step, nowhere near the Target yet.
+    await expect(Math.abs(second.x - CENTER.x)).toBeLessThan(Math.abs(SECOND_TARGET.x - CENTER.x) / 2);
+
+    // Still frozen between steps.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(dot.style.transform).toBe(translate(second));
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume' }));
+    await watchDot(dot, untilAt(SECOND_TARGET));
+  },
+};
