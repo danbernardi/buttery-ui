@@ -28,7 +28,7 @@ export interface Spring {
    * Sets a new Target. A moving Spring continues from its current position and
    * velocity (a Retarget), so there is never a jump in motion.
    */
-  setTarget(target: number, options?: SetTargetOptions): void;
+  setTarget(target: number, options?: SetTargetOptions): Promise<SpringResult>;
   /** Moves straight to `value` with zero velocity and no motion (a Jump), at Rest. */
   jump(value: number): void;
   /**
@@ -51,6 +51,15 @@ export interface SpringEvents {
   rest: undefined;
   /** A moving Spring was given a new Target (a Retarget). */
   retarget: { previousTarget: number; target: number };
+}
+
+/** How the motion toward a Target ended. */
+export interface SpringResult {
+  /**
+   * `true` if the Spring came to Rest at this Target; `false` if a Retarget or
+   * a Jump interrupted it first.
+   */
+  finished: boolean;
 }
 
 /** A Spring's value and velocity (units per second) at one moment. */
@@ -79,6 +88,14 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
   let v0 = 0;
   let t0 = 0;
   let moving = false;
+  // Resolves the promise of the Target being moved to, if any.
+  let pending: ((result: SpringResult) => void) | undefined;
+  /** Hands back the pending promise's resolver, leaving none pending. */
+  const takePending = () => {
+    const resolve = pending;
+    pending = undefined;
+    return resolve;
+  };
 
   const listeners: { [E in keyof SpringEvents]?: Set<(payload: never) => void> } = {};
   const emit = <E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) => {
@@ -95,11 +112,15 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
     // A Jump already brought it to Rest since the last frame.
     if (!moving) return false;
     const motion = sample(time);
+    let arrived: typeof pending;
     if (Math.abs(motion.value - target) < REST_DELTA && Math.abs(motion.velocity) < REST_SPEED) {
       moving = false;
+      // Taken before any listener runs, so a listener's new Target gets a promise of its own.
+      arrived = takePending();
     }
     emit('change', sample(time));
     if (!moving) emit('rest', undefined);
+    arrived?.({ finished: true });
     return moving;
   };
 
@@ -121,13 +142,22 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       v0 = velocity ?? motion.velocity;
       t0 = time;
       target = next;
+      takePending()?.({ finished: false });
+      let resolve!: (result: SpringResult) => void;
+      const result = new Promise<SpringResult>((r) => (resolve = r));
+      // Pending before any listener runs, so a listener's own Retarget interrupts it.
+      pending = resolve;
       if (moving) {
         emit('retarget', { previousTarget, target });
       } else if (from !== target || v0 !== 0) {
         moving = true;
         loop.start(step);
         emit('start', undefined);
+      } else {
+        pending = undefined;
+        resolve({ finished: true });
       }
+      return result;
     },
     jump(value) {
       const wasMoving = moving;
@@ -136,6 +166,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       v0 = 0;
       // At Rest from now on; the loop drops this spring on its next frame.
       moving = false;
+      takePending()?.({ finished: false });
       if (changed) emit('change', { value, velocity: 0 });
       if (wasMoving) emit('rest', undefined);
     },

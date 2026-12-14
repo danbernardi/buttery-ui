@@ -57,6 +57,109 @@ describe('change event', () => {
   });
 });
 
+/** Tracks a promise's outcome without awaiting it, so frames can run in between. */
+function track<T>(promise: Promise<T>) {
+  const state: { result?: T; rejected: boolean } = { rejected: false };
+  promise.then(
+    (result) => (state.result = result),
+    () => (state.rejected = true),
+  );
+  return state;
+}
+
+/** Lets pending promise callbacks run. */
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe('setTarget promise', () => {
+  it('resolves { finished: true } once the Spring reaches Rest, not before', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const done = track(s.setTarget(1));
+    scheduler.advance(200);
+    await flush();
+    expect(done.result).toBeUndefined();
+    settle(scheduler);
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: true } at once when there is nowhere to move', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(2, wobbly, { scheduler });
+    const done = track(s.setTarget(2));
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: false } when a Retarget interrupts it, and the new one finishes', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const first = track(s.setTarget(1));
+    scheduler.frame();
+    const second = track(s.setTarget(2));
+    await flush();
+    expect(first.result).toEqual({ finished: false });
+    expect(second.result).toBeUndefined();
+    settle(scheduler);
+    await flush();
+    expect(second.result).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: false } when a Jump interrupts it, and never rejects', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const done = track(s.setTarget(1));
+    scheduler.frame();
+    s.jump(1);
+    settle(scheduler);
+    await flush();
+    expect(done).toEqual({ result: { finished: false }, rejected: false });
+  });
+
+  it('resolves after the rest event has been delivered', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const order: string[] = [];
+    s.on('rest', () => order.push('rest'));
+    const done = s.setTarget(1).then(() => order.push('resolved'));
+    settle(scheduler);
+    await done;
+    expect(order).toEqual(['rest', 'resolved']);
+  });
+
+  it('keeps a new Target set from a rest listener apart from the one that just finished', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    let next: ReturnType<typeof track<{ finished: boolean }>> | undefined;
+    const off = s.on('rest', () => {
+      off();
+      next = track(s.setTarget(2));
+    });
+    const first = track(s.setTarget(1));
+    while (!next) scheduler.frame();
+    await flush();
+    expect(first.result).toEqual({ finished: true });
+    expect(next.result).toBeUndefined();
+    settle(scheduler);
+    await flush();
+    expect(s.value).toBe(2);
+    expect(next.result).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: false } when a start listener Retargets it straight away', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const off = s.on('start', () => {
+      off();
+      s.setTarget(-1);
+    });
+    const first = track(s.setTarget(1));
+    await flush();
+    expect(first.result).toEqual({ finished: false });
+    expect(s.target).toBe(-1);
+  });
+});
+
 describe('start and rest events', () => {
   it('fire start when leaving Rest, change each frame, then rest in the frame it settles', () => {
     const scheduler = createTestScheduler();
