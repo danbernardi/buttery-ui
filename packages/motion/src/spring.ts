@@ -270,6 +270,16 @@ export function spring(
     pending = undefined;
     return resolve;
   };
+  /**
+   * Tells listeners a Spring at Rest moved with no motion (a Jump or a Shift). It reads the time
+   * first, as any reading does: a listener may start a frame job (a draw), after which the loop
+   * holds its time until the next frame, so a Target set right after would otherwise start from
+   * the last frame's time, however long ago, and leap ahead on the next frame.
+   */
+  const placed = (value: number) => {
+    loop.time();
+    emit('change', { value, velocity: 0 });
+  };
 
   const events = listeners<SpringEvents>();
   const emit = <E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) => {
@@ -412,7 +422,7 @@ export function spring(
       // At Rest from now on; the loop drops this spring on its next frame.
       moving = false;
       takePending()?.({ finished: false });
-      if (changed) emit('change', { value, velocity: 0 });
+      if (changed) placed(value);
       if (wasMoving) emit('rest', undefined);
     },
     setSetting(next) {
@@ -425,7 +435,7 @@ export function spring(
       target += delta;
       restAt += delta;
       // A moving Spring reports its new position on the next frame, as usual.
-      if (!moving && delta !== 0) emit('change', { value: target, velocity: 0 });
+      if (!moving && delta !== 0) placed(target);
     },
     on: events.on,
   };

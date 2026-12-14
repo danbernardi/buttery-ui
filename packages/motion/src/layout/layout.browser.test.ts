@@ -52,6 +52,21 @@ describe('layout', () => {
     expect(el.style.transform).toBe('');
   });
 
+  it('starts from where the element was, however long after it last moved', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    void l.play();
+    scheduler.advance(3000);
+    scheduler.advance(5000);
+    l.snapshot();
+    el.style.left = '100px';
+    void l.play();
+    scheduler.frame();
+    expect(seen(el).left).toBeGreaterThan(290);
+  });
+
   it('springs from the old size to the new one', () => {
     const el = box();
     const { scheduler, l } = setup(el);
