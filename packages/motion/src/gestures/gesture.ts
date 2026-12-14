@@ -1,7 +1,7 @@
 import { listeners } from '../listeners.js';
 import { animationFrameScheduler, type Scheduler } from '../scheduler.js';
 import type { Spring } from '../spring.js';
-import { projectionDistance, type Deceleration } from './projection.js';
+import { projection, type Deceleration } from '../deceleration.js';
 import { velocityTracker } from './velocity.js';
 
 /** The axes a gesture moves along: horizontal, vertical, or both. */
@@ -89,9 +89,9 @@ export interface GestureOptions {
    */
   springs?: readonly Pick<Spring, 'value' | 'velocity' | 'target'>[];
   /**
-   * How slippery the surface is, for the Projection on Release: `'slippery'` (the default),
-   * `'firm'`, `'sticky'`, or a deceleration rate per millisecond (such as 0.998). In Reduced
-   * motion it is always `'sticky'`.
+   * How slippery the surface is, for the Projection on Release (see {@link Deceleration}):
+   * `'slippery'` (the default), `'firm'`, `'sticky'`, or the fraction of velocity kept every
+   * millisecond (such as 0.998). In Reduced motion it is `'sticky'`, or this if stickier.
    */
   deceleration?: Deceleration;
   /**
@@ -166,8 +166,9 @@ export interface Gesture {
  * drag.on('press', () => (from = x.value));
  * drag.on('catch', () => x.jump(x.value)); // stop it under the pointer
  * drag.on('drag', ({ offset }) => x.jump(from + offset.x));
- * drag.on('release', ({ velocity, projection }) => {
- *   x.setTarget(nearestSnapPoint(from + projection.x), { velocity: velocity.x });
+ * drag.on('release', ({ velocity }) => {
+ *   const stops = [0, 300, 600];
+ *   x.setTarget(stops[selectSnapPoint(stops, x.value, velocity.x)], { velocity: velocity.x });
  * });
  * drag.on('cancel', () => x.setTarget(from));
  */
@@ -242,8 +243,8 @@ export function gesture(
       dragged,
       velocity,
       projection: {
-        x: current.offset.x + projectionDistance(velocity.x, deceleration),
-        y: current.offset.y + projectionDistance(velocity.y, deceleration),
+        x: projection(current.offset.x, velocity.x, deceleration),
+        y: projection(current.offset.y, velocity.y, deceleration),
       },
     });
   };

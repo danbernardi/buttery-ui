@@ -18,12 +18,13 @@ export default defineConfig({
     },
     coverage: {
       provider: 'v8',
-      include: ['src/gestures/**/*.ts'],
+      include: ['src/gestures/gesture.ts', 'src/gestures/velocity.ts'],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text'],
-      // Gestures are tested in the real browser only, and fully.
+      // gesture() is tested in the real browser only, and fully.
       thresholds: {
-        'src/gestures/**/*.ts': full,
+        'src/gestures/gesture.ts': full,
+        'src/gestures/velocity.ts': full,
       },
     },
   },

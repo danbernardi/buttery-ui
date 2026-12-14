@@ -197,8 +197,8 @@ describe('gesture', () => {
 
       const [release] = payloads('release');
       expect(release.velocity).toEqual({ x: 625, y: 0 });
-      // `slippery` (0.998 per ms): 0.625 px/ms × 0.998 / 0.002 = 311.875 px further.
-      expect(release.projection.x).toBeCloseTo(40 + 311.875, 6);
+      // `slippery` keeps 0.998 of its velocity per ms: 625 px/s ÷ (−1000 · ln 0.998) ≈ 312.187 px further.
+      expect(release.projection.x).toBeCloseTo(40 + 312.1874, 3);
       expect(release.projection.y).toBe(0);
     });
 
@@ -247,9 +247,9 @@ describe('gesture', () => {
       const rate = record(el, { axis: 'x', deceleration: 0.98 });
       await drag(rate.scheduler, flick);
 
-      // `firm` (0.99): 0.625 × 99 = 61.875 px further; 0.98: 0.625 × 49 = 30.625 px further.
-      expect(firm.payloads('release')[0].projection.x).toBeCloseTo(40 + 61.875, 6);
-      expect(rate.payloads('release')[0].projection.x).toBeCloseTo(40 + 30.625, 6);
+      // `firm` (0.99): 625 ÷ (−1000 · ln 0.99) ≈ 62.187 px further; 0.98: 625 ÷ (−1000 · ln 0.98) ≈ 30.936.
+      expect(firm.payloads('release')[0].projection.x).toBeCloseTo(40 + 62.187, 3);
+      expect(rate.payloads('release')[0].projection.x).toBeCloseTo(40 + 30.9364, 3);
     });
 
     it('projects with the sticky surface in Reduced motion', async () => {
@@ -260,7 +260,7 @@ describe('gesture', () => {
 
       await drag(scheduler, flick);
 
-      expect(payloads('release')[0].projection.x).toBeCloseTo(40 + 30.625, 6);
+      expect(payloads('release')[0].projection.x).toBeCloseTo(40 + 30.9364, 3);
     });
   });
 

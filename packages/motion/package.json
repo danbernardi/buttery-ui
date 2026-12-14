@@ -35,12 +35,12 @@
     {
       "name": "core (whole entry)",
       "path": "dist/index.js",
-      "limit": "2.5 kB"
+      "limit": "2.75 kB"
     },
     {
       "name": "gestures (whole entry)",
       "path": "dist/gestures/index.js",
-      "limit": "1.25 kB"
+      "limit": "1.5 kB"
     }
   ],
   "devDependencies": {

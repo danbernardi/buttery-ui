@@ -1,8 +1,14 @@
 /**
- * @buttery-ui/motion/gestures: pointer gestures that connect straight to Springs.
+ * @buttery-ui/motion/gestures: connecting pointers to Springs.
  *
  * This entry has no import side effects and touches no browser globals.
  */
+export { projection } from '../deceleration.js';
+export type { Deceleration, DecelerationName } from '../deceleration.js';
+export { selectSnapPoint } from './snap.js';
+export type { SnapOptions } from './snap.js';
+export { rubberBand } from './rubber-band.js';
+export type { Bounds } from './rubber-band.js';
 export { gesture } from './gesture.js';
 export type {
   Gesture,
