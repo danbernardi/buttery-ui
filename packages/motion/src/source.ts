@@ -1,8 +1,8 @@
 import type { Loop } from './scheduler.js';
 
 /**
- * Anything with a value and a velocity that the engine can follow: a Spring, and
- * (later) a Derived value. `draw` and `onFrame` read their sources through this.
+ * Anything with a value and a velocity that the engine can follow: a Spring, or
+ * a Derived value. `draw` and `onFrame` read their sources through this.
  */
 export interface Source {
   /** The current value, as of the current frame. */

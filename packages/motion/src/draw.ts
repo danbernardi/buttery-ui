@@ -4,7 +4,7 @@ import type { Motion } from './spring.js';
 
 /**
  * Named sources to draw from, such as `{ x, y }`: an object (or interface) whose every property
- * is a {@link Source}, i.e. a Spring (and, later, a Derived value).
+ * is a {@link Source}, such as a Spring or a Derived value.
  */
 export type Sources<S> = { [K in keyof S]: Source };
 
@@ -78,7 +78,7 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
  * properties that changed since the last write are written; one `fn` no longer returns is removed.
  *
  * @param element - The element to write to.
- * @param sources - The Springs (later also Derived values) to draw from, by name.
+ * @param sources - The Springs and Derived values to draw from, by name.
  * @param fn - Returns the element's styles from each source's {@link Motion}.
  * @returns A function that stops drawing and releases every subscription.
  *
