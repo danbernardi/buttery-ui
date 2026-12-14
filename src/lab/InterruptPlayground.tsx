@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { animationFrameScheduler, spring, type PhysicsSetting, type Scheduler, type Spring } from '@buttery-ui/motion';
+import { animationFrameScheduler, draw, onFrame, spring, type PhysicsSetting, type Spring } from '@buttery-ui/motion';
 import { CENTER, HEIGHT, WIDTH, retargetPair, translate, type Point, type Random } from './interruptPlaygroundLayout';
 
 const TRAIL_MS = 1200;
@@ -13,12 +13,6 @@ const WOBBLY: PhysicsSetting = { stiffness: 300, damping: 14 };
 interface Axes {
   x: Spring;
   y: Spring;
-}
-
-interface Engine {
-  axes: Axes;
-  /** Draws the dot (and its trail) where the Springs are now. */
-  draw(time: number): void;
 }
 
 export interface InterruptPlaygroundProps {
@@ -39,8 +33,9 @@ export interface InterruptPlaygroundProps {
  * old path, carrying its momentum, instead of turning a sharp corner.
  *
  * Built only on the public API of `@buttery-ui/motion`: two Springs (x and y)
- * share one scheduler, which wraps the default one to draw after every engine
- * frame. Nothing runs, and nothing re-renders, while the dot is at Rest.
+ * reach the screen through `draw` (the dot) and `onFrame` (its trail), which
+ * write at most once per frame. Nothing runs, and nothing re-renders, while the
+ * dot is at Rest.
  */
 export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, random = Math.random }: InterruptPlaygroundProps) {
   const dotRef = useRef<HTMLDivElement>(null);
@@ -48,51 +43,43 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
   const trailRef = useRef<SVGPolylineElement>(null);
   /** Positions drawn recently, for the trail. */
   const trail = useRef<(Point & { t: number })[]>([]);
-  const [engine, setEngine] = useState<Engine | null>(null);
+  const [axes, setAxes] = useState<Axes | null>(null);
   /** The pending second Target of "Retarget at …ms", cancelled by any other input. */
   const pendingRetarget = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(pendingRetarget.current), []);
 
   useEffect(() => {
-    const draw = (time: number) => {
-      const dot = dotRef.current;
-      if (!dot) return;
-      const point = { x: axes.x.value, y: axes.y.value };
-      dot.style.transform = translate(point);
+    const dot = dotRef.current;
+    if (!dot) return;
+    const axes: Axes = {
+      x: spring(CENTER.x, setting),
+      y: spring(CENTER.y, setting),
+    };
+    // Both Springs move the dot, but it is written once per frame, and only when its transform changed.
+    const stopDot = draw(dot, axes, ({ x, y }) => ({ transform: translate({ x: x.value, y: y.value }) }));
+    // The trail is an SVG attribute, which style can't reach: the raw per-frame callback draws it.
+    const stopTrail = onFrame(axes, ({ x, y }) => {
+      const time = animationFrameScheduler.now();
       const points = trail.current;
-      points.push({ t: time, ...point });
+      points.push({ t: time, x: x.value, y: y.value });
       while (points.length && points[0].t < time - TRAIL_MS) points.shift();
       trailRef.current?.setAttribute('points', points.map((p) => `${p.x},${p.y}`).join(' '));
-    };
-    // A temporary stand-in until the package has `draw()` (ADR 0001): frames come from the
-    // browser as usual, and after the engine's frame we draw what it computed. Don't copy
-    // this as the pattern.
-    const scheduler: Scheduler = {
-      now: animationFrameScheduler.now,
-      requestFrame: (callback) =>
-        animationFrameScheduler.requestFrame((time) => {
-          callback(time);
-          draw(time);
-        }),
-    };
-    const axes: Axes = {
-      x: spring(CENTER.x, setting, { scheduler }),
-      y: spring(CENTER.y, setting, { scheduler }),
-    };
-    draw(animationFrameScheduler.now());
-    setEngine({ axes, draw });
+    });
+    setAxes(axes);
     return () => {
-      // Park the springs so their last frame draws nothing after unmount.
+      stopDot();
+      stopTrail();
+      // Park the Springs, so nothing keeps running after unmount.
       axes.x.jump(axes.x.target);
       axes.y.jump(axes.y.target);
     };
   }, [setting]);
 
   const sendTo = ({ x, y }: Point) => {
-    if (!engine) return;
-    engine.axes.x.setTarget(x);
-    engine.axes.y.setTarget(y);
+    if (!axes) return;
+    axes.x.setTarget(x);
+    axes.y.setTarget(y);
     const target = targetRef.current;
     if (target) {
       target.style.transform = translate({ x, y });
@@ -108,20 +95,20 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
 
   const retargetMidFlight = () => {
     clearTimeout(pendingRetarget.current);
-    if (!engine) return;
-    const [first, second] = retargetPair({ x: engine.axes.x.value, y: engine.axes.y.value }, random);
+    if (!axes) return;
+    const [first, second] = retargetPair({ x: axes.x.value, y: axes.y.value }, random);
     sendTo(first);
     pendingRetarget.current = setTimeout(() => sendTo(second), retargetAfter);
   };
 
   const reset = () => {
     clearTimeout(pendingRetarget.current);
-    if (!engine) return;
-    engine.axes.x.jump(CENTER.x);
-    engine.axes.y.jump(CENTER.y);
+    if (!axes) return;
+    // A Jump is drawn on the next frame, like any other move.
+    axes.x.jump(CENTER.x);
+    axes.y.jump(CENTER.y);
     trail.current = [];
     if (targetRef.current) targetRef.current.style.opacity = '0';
-    engine.draw(animationFrameScheduler.now());
   };
 
   return (

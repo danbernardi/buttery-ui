@@ -120,13 +120,18 @@ export const LateRetarget: Story = {
   },
 };
 
-/** Reset Jumps the dot back to the center with no motion, and cancels a pending Retarget. */
+/**
+ * Reset Jumps the dot back to the center with no motion, and cancels a pending Retarget.
+ * Like every move, the Jump is drawn on the next frame, straight at the center.
+ */
 export const ResetJumps: Story = {
   play: async ({ canvas, userEvent }) => {
     const dot = canvas.getByRole('img', { name: 'Dot' });
     await userEvent.click(canvas.getByRole('button', { name: /retarget at/i }));
     await userEvent.click(canvas.getByRole('button', { name: 'Reset' }));
-    await expect(dot.style.transform).toBe(translate(CENTER));
+    const path = await watchDot(dot, untilAt(CENTER));
+    // No frame drawn in between: the frame after Reset shows the dot at the center.
+    await expect(path.length).toBeLessThanOrEqual(2);
     // Still there after the second Target would have been set.
     await new Promise((resolve) => setTimeout(resolve, 400));
     await expect(dot.style.transform).toBe(translate(CENTER));
