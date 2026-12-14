@@ -7,8 +7,8 @@ import { velocityTracker } from './velocity.js';
 /** The axes a gesture moves along: horizontal, vertical, or both. */
 export type GestureAxis = 'x' | 'y' | 'both';
 
-/** An amount along each axis: px of pointer movement, or px per second. */
-export interface Offset {
+/** An amount along each axis, such as a displacement in px or a velocity in px per second. */
+export interface Vector {
   /** Horizontal, positive to the right. */
   x: number;
   /** Vertical, positive downward. */
@@ -29,7 +29,7 @@ export interface GestureMove extends GesturePress {
    * The pointer's movement since the press, in px. Along a single axis, the other axis
    * reads 0.
    */
-  offset: Offset;
+  offset: Vector;
 }
 
 /** The payload of a gesture's `release` event: how the pointer let go at the end of a drag. */
@@ -38,12 +38,12 @@ export interface GestureRelease extends GestureMove {
    * The pointer's velocity at Release, in px per second, from its movement in the last few
    * frames only: a pointer held still before letting go reads zero.
    */
-  velocity: Offset;
+  velocity: Vector;
   /**
    * The Projection: the offset at which a Coast with this velocity, starting at this offset,
    * would come to Rest. Use it to choose a Snap point.
    */
-  projection: Offset;
+  projection: Vector;
 }
 
 /** The events a {@link Gesture} emits, in the order they can happen, with their payloads. */
@@ -119,7 +119,7 @@ interface PointerInput {
  * An element a gesture can listen on, such as an `HTMLElement` or `SVGElement`. The package
  * needs no DOM types, so this is the only part of an element it uses.
  */
-export interface GestureTarget {
+export interface GestureElement {
   /** Adds a DOM event listener. */
   addEventListener(type: string, listener: (event: PointerInput) => void, capture?: boolean): void;
   /** Removes a DOM event listener. */
@@ -173,7 +173,7 @@ export interface Gesture {
  * drag.on('cancel', () => x.setTarget(from));
  */
 export function gesture(
-  element: GestureTarget,
+  element: GestureElement,
   { axis = 'both', threshold = 5, springs = [], deceleration, scheduler = animationFrameScheduler }: GestureOptions = {},
 ): Gesture {
   const events = listeners<GestureEvents>();
@@ -186,7 +186,7 @@ export function gesture(
   let swallowClick = false;
 
   /** The pointer's movement since the press, along the gesture's axes only. */
-  const along = ({ x, y }: Offset): Offset => ({ x: axis === 'y' ? 0 : x, y: axis === 'x' ? 0 : y });
+  const along = ({ x, y }: Vector): Vector => ({ x: axis === 'y' ? 0 : x, y: axis === 'x' ? 0 : y });
   const move = (e: PointerInput): GestureMove => ({
     clientX: e.clientX,
     clientY: e.clientY,
@@ -207,7 +207,7 @@ export function gesture(
     tracker.reset();
     tracker.add(scheduler.now(), e.clientX, e.clientY);
     events.emit('press', { clientX: e.clientX, clientY: e.clientY });
-    if (springs.some((s) => s.velocity !== 0 || s.value !== s.target)) events.emit('catch', undefined);
+    if (springs.some((spring) => spring.velocity !== 0 || spring.value !== spring.target)) events.emit('catch', undefined);
   };
 
   const onMove = (e: PointerInput) => {

@@ -3,7 +3,7 @@ import type { Deceleration } from '../deceleration.js';
 import type { Scheduler } from '../scheduler.js';
 import { listeners } from '../listeners.js';
 import type { Spring, SpringResult } from '../spring.js';
-import { gesture, type GestureEvents, type GestureTarget } from './gesture.js';
+import { gesture, type GestureEvents, type GestureElement } from './gesture.js';
 import { RESISTANCE, rubberBand } from './rubber-band.js';
 import { selectSnapPoint } from './snap.js';
 
@@ -173,7 +173,7 @@ const together = (results: Promise<SpringResult>[]) =>
  * // Later: drag.dispose();
  */
 export function draggable(
-  element: GestureTarget,
+  element: GestureElement,
   {
     x,
     y,

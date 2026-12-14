@@ -13,13 +13,13 @@ export { gesture } from './gesture.js';
 export type {
   Gesture,
   GestureAxis,
+  GestureElement,
   GestureEvents,
   GestureMove,
   GestureOptions,
   GesturePress,
   GestureRelease,
-  GestureTarget,
-  Offset,
+  Vector,
 } from './gesture.js';
 export { draggable } from './draggable.js';
 export type { Draggable, DraggableEvents, DraggableOptions, DraggableSettle } from './draggable.js';

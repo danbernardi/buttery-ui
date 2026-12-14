@@ -11,3 +11,5 @@ Add `gesture(element, options)`, from `@buttery-ui/motion/gestures`: a pointer g
 - `cancel` when the browser takes the pointer over (for example to scroll), or when a single-axis gesture moves mostly along the other axis before a drag begins and is given up.
 
 Taps reach links and buttons inside the element; the element captures the pointer only once a drag begins, the click that ends a drag is swallowed, and native dragging of images and links inside is prevented.
+
+New types: `Gesture`, `GestureAxis`, `GestureElement` (the part of an element it listens on), `GestureEvents`, `GestureMove`, `GestureOptions`, `GesturePress`, `GestureRelease` and `Vector` (an amount along x and y: an offset or a velocity).

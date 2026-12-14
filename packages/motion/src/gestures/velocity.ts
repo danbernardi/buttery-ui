@@ -1,4 +1,4 @@
-import type { Offset } from './gesture.js';
+import type { Vector } from './gesture.js';
 
 /** How far back, in milliseconds, the pointer's movement counts toward its velocity. */
 const WINDOW = 80;
@@ -18,7 +18,7 @@ export function velocityTracker() {
       while (samples.length > 2 && samples[1].t < t - WINDOW) samples.shift();
     },
     /** The velocity at time `now`, in units per second along each axis. */
-    velocity(now: number): Offset {
+    velocity(now: number): Vector {
       const recent = samples.filter((sample) => sample.t >= now - WINDOW);
       const first = recent[0];
       const last = recent[recent.length - 1];
