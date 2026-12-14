@@ -61,7 +61,8 @@ describe('derive', () => {
     x.setTarget(100);
     y.setTarget(100);
     scheduler.frame();
-    void sum.value, sum.velocity, sum.value;
+    const reads = [sum.value, sum.velocity, sum.value];
+    expect(reads[2]).toBe(reads[0]);
     expect(runs).toBe(1);
 
     // Neither source moves: no recompute, even while something else animates.
@@ -69,7 +70,7 @@ describe('derive', () => {
     runs = 0;
     other.setTarget(100);
     scheduler.advance(1000);
-    void sum.value;
+    expect(sum.value).toBe(200);
     expect(runs).toBe(0);
   });
 

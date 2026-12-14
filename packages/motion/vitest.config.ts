@@ -20,6 +20,8 @@ export default defineConfig({
         'src/source.ts': full,
         'src/draw.ts': full,
         'src/settings.ts': full,
+        'src/derive.ts': full,
+        'src/effects.ts': full,
       },
     },
   },
