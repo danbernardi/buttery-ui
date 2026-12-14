@@ -186,6 +186,32 @@ describe('draw', () => {
   });
 });
 
+describe('draw and the frame loop', () => {
+  it.each(['shift', 'jump'] as const)(
+    'starts a Target set right after a %s at Rest from the current time, as with no draw',
+    (move) => {
+      /** Where a Spring is one frame after a move at Rest and a new Target, long after it last moved. */
+      const oneFrameAfter = (drawn: boolean) => {
+        const scheduler = createTestScheduler();
+        const x = spring(0, setting, { scheduler });
+        if (drawn) draw(document.createElement('div'), { x }, ({ x }) => ({ '--x': x.value }));
+        void x.setTarget(100);
+        scheduler.advance(2000);
+        scheduler.advance(5000); // At Rest, nothing running.
+        // Its draw is told it moved, and asks for a frame.
+        if (move === 'shift') x.shift(50);
+        else x.jump(150);
+        void x.setTarget(100);
+        scheduler.frame();
+        return x.value;
+      };
+      // One frame into the move from 150 back to 100: barely moved.
+      expect(oneFrameAfter(false)).toBeGreaterThan(145);
+      expect(oneFrameAfter(true)).toBe(oneFrameAfter(false));
+    },
+  );
+});
+
 describe('onFrame', () => {
   it('keeps the frame loop running past a callback that throws, until it is disposed', () => {
     const scheduler = createTestScheduler();
