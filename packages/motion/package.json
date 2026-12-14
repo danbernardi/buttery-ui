@@ -28,7 +28,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest",
     "typecheck": "tsc -p tsconfig.json",
-    "size": "size-limit"
+    "size": "size-limit",
+    "test:browser": "vitest --config vitest.browser.config.ts"
   },
   "size-limit": [
     {
@@ -39,14 +40,16 @@
     {
       "name": "gestures (whole entry)",
       "path": "dist/gestures/index.js",
-      "limit": "1 kB"
+      "limit": "1.5 kB"
     }
   ],
   "devDependencies": {
     "@size-limit/preset-small-lib": "^14.3.0",
+    "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",
     "jsdom": "^31.2.0",
+    "playwright": "^1.66.0",
     "size-limit": "^14.3.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

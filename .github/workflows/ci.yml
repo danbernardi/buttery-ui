@@ -25,6 +25,10 @@ jobs:
         run: pnpm --filter @buttery-ui/motion typecheck
       - name: Test (100% coverage of the spring math and frame loop)
         run: pnpm motion:test
+      - name: Install Chromium for browser tests
+        run: pnpm --filter @buttery-ui/motion exec playwright install --with-deps chromium
+      - name: Browser tests (gestures, with real pointer events in Chromium)
+        run: pnpm motion:test:browser
       - name: Build (ESM + .d.ts)
         run: pnpm motion:build
       - name: Size budget
