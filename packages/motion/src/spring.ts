@@ -32,6 +32,12 @@ export interface Spring {
   /** Moves straight to `value` with zero velocity and no motion (a Jump), at Rest. */
   jump(value: number): void;
   /**
+   * Changes the physics setting. A moving Spring continues from its current
+   * position and velocity under the new setting, with no jump; it is not an
+   * Interruption, so no event fires and the pending `setTarget` promise stays pending.
+   */
+  setSetting(setting: PhysicsSetting): void;
+  /**
    * Moves the position and the Target by `delta` together, keeping velocity exactly
    * (a Shift): for a change of reference frame, such as a layout change, that must
    * not show as motion. It is not an Interruption: a moving Spring keeps its course
@@ -177,6 +183,15 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       takePending()?.({ finished: false });
       if (changed) emit('change', { value, velocity: 0 });
       if (wasMoving) emit('rest', undefined);
+    },
+    setSetting(next) {
+      // Start a new curve from where this one is now, under the new physics.
+      const time = loop.time();
+      const motion = sample(time);
+      d0 = motion.value - target;
+      v0 = motion.velocity;
+      t0 = time;
+      setting = next;
     },
     shift(delta) {
       target += delta;

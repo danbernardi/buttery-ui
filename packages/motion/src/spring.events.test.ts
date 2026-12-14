@@ -195,6 +195,52 @@ describe('shift', () => {
   });
 });
 
+describe('setSetting', () => {
+  const stiff: PhysicsSetting = { stiffness: 700, damping: 55 };
+
+  it('changes physics mid-flight with no jump, continuing from the current position and velocity', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const log = record(s);
+    const done = track(s.setTarget(1));
+    scheduler.advance(100);
+    const before = { value: s.value, velocity: s.velocity };
+
+    s.setSetting(stiff);
+    expect(s.value).toBe(before.value);
+    expect(s.velocity).toBe(before.velocity);
+    expect(s.target).toBe(1);
+
+    // From here it moves exactly like a Spring with the new setting handed the same state.
+    const reference = createTestScheduler();
+    const r = spring(before.value, stiff, { scheduler: reference });
+    r.setTarget(1, { velocity: before.velocity });
+    scheduler.advance(50);
+    reference.advance(50);
+    expect(s.value).toBeCloseTo(r.value, 12);
+    expect(s.velocity).toBeCloseTo(r.velocity, 9);
+
+    settle(scheduler);
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+    expect(log.filter((e) => e !== 'change')).toEqual(['start', 'rest']);
+  });
+
+  it('uses the new setting for the next motion of a Spring at Rest', () => {
+    const one = createTestScheduler();
+    const two = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler: one });
+    const r = spring(0, stiff, { scheduler: two });
+    s.setSetting(stiff);
+    expect(one.pendingFrames).toBe(0);
+    s.setTarget(1);
+    r.setTarget(1);
+    one.advance(80);
+    two.advance(80);
+    expect(s.value).toBe(r.value);
+  });
+});
+
 describe('start and rest events', () => {
   it('fire start when leaving Rest, change each frame, then rest in the frame it settles', () => {
     const scheduler = createTestScheduler();
