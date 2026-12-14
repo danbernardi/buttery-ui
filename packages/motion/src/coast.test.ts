@@ -156,8 +156,11 @@ describe('coast with bounds', () => {
     // Without the bound it would glide to ≈ 99.4992; it reaches 50 when 1000 · (1 - 0.99^t) / rate = 50.
     const rate = -1000 * Math.log(0.99);
     const crossing = -Math.log(1 - (50 * rate) / 1000) / rate;
+    // `target` reads where it will stop: the Projection, clamped to the bounds.
+    expect(s.target).toBe(50);
     scheduler.frame(crossing * 1000 - 1e-6);
-    expect(s.target).toBeCloseTo(99.4992, 3);
+    expect(s.value).toBeLessThan(50);
+    expect(s.target).toBe(50);
     scheduler.frame(2e-6);
     expect(s.value).toBeCloseTo(50, 6);
     expect(s.velocity).toBeCloseTo(1000 - 50 * rate, 3);
@@ -208,6 +211,17 @@ describe('coast with bounds', () => {
     s.coast({ velocity: 1000, bounds: { max } });
     settle(scheduler);
     expect(s.value).toBe(max);
+  });
+
+  it('retargets to the Projection clamped to the bounds when it interrupts a moving Spring', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, 'smooth', { scheduler });
+    const log = record(s);
+    void s.setTarget(80);
+    scheduler.advance(50);
+    void s.coast({ velocity: 1000, bounds: { max: 100 } });
+    expect(log).toEqual(['start', 'retarget:80->100']);
+    expect(s.target).toBe(100);
   });
 
   it('moves the crossing point with a Shift', () => {

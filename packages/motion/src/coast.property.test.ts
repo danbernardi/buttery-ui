@@ -81,7 +81,8 @@ describe('Coast (property)', () => {
           const s = spring(from, preset, { scheduler });
           const bounds = { min: 0, max: 100 + width };
           s.coast({ velocity: v, deceleration: d, bounds });
-          const free = s.target;
+          // Where it will stop: the Projection, clamped to the bounds.
+          const stop = s.target;
           // Probe the crossing in steps of a tenth of a millisecond: no velocity jump between them
           // larger than the spring's pull over such a step allows.
           let last = s.velocity;
@@ -91,7 +92,7 @@ describe('Coast (property)', () => {
             last = s.velocity;
           }
           settle(scheduler);
-          expect(s.value).toBe(Math.min(bounds.max, Math.max(bounds.min, free)));
+          expect(s.value).toBe(stop);
         },
       ),
       { numRuns: 50 },
