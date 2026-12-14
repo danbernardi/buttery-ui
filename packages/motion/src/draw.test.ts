@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+/// <reference lib="dom" />
+import { describe, expect, it, vi } from 'vitest';
+import { createTestScheduler, draw, onFrame, spring, type PhysicsSetting } from './index.js';
+
+const setting: PhysicsSetting = { stiffness: 300, damping: 20 };
+
+/**
+ * Counts the property writes to a real element's inline style since the last call. draw
+ * writes through `style.setProperty`, which takes any property, custom ones included.
+ */
+function countWrites(el: HTMLElement) {
+  const setProperty = vi.spyOn(el.style, 'setProperty');
+  return () => {
+    const count = setProperty.mock.calls.length;
+    setProperty.mockClear();
+    return count;
+  };
+}
+
+describe('draw', () => {
+  it('writes what fn returns from each source value and velocity, at once and on every frame a source moves', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    const seen: { value: number; velocity: number }[] = [];
+    draw(el, { x }, ({ x }) => {
+      seen.push(x);
+      return { transform: `translateX(${Math.round(x.value)}px)`, opacity: x.velocity === 0 ? 1 : 0.5 };
+    });
+    expect(el.style.transform).toBe('translateX(0px)');
+    expect(el.style.opacity).toBe('1');
+
+    x.setTarget(100, { velocity: 50 });
+    scheduler.frame();
+    expect(seen[seen.length - 1]).toEqual({ value: x.value, velocity: x.velocity });
+    expect(x.velocity).not.toBe(0);
+    expect(el.style.transform).toBe(`translateX(${Math.round(x.value)}px)`);
+    expect(el.style.opacity).toBe('0.5');
+  });
+
+  it('writes an element driven by several moving springs once per frame', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, setting, { scheduler });
+    const scale = spring(1, setting, { scheduler });
+    const el = document.createElement('div');
+    draw(el, { x, y, scale }, ({ x, y, scale }) => ({
+      transform: `translate(${x.value}px, ${y.value}px) scale(${scale.value})`,
+    }));
+    const writes = countWrites(el);
+    x.setTarget(100);
+    y.setTarget(-50);
+    scale.setTarget(2);
+    let frames = 0;
+    while (scheduler.pendingFrames > 0) {
+      scheduler.frame();
+      frames++;
+      expect(writes()).toBe(1);
+    }
+    expect(frames).toBeGreaterThan(10);
+    expect(el.style.transform).toBe('translate(100px, -50px) scale(2)');
+  });
+
+  it('writes only the properties that changed since the last write', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    draw(el, { x }, ({ x }) => ({
+      transform: `translateX(${Math.round(x.value)}px)`,
+      opacity: 1,
+    }));
+    const writes = countWrites(el);
+    x.setTarget(1000);
+    scheduler.frame();
+    expect(writes()).toBe(1);
+    expect(el.style.opacity).toBe('1');
+    // Once the rounded position stops changing, nothing is written at all.
+    scheduler.advance(5000);
+    writes();
+    x.setTarget(1000.2);
+    scheduler.advance(1000);
+    expect(writes()).toBe(0);
+  });
+
+  it('writes CSS custom properties as they are named, and camelCase properties as CSS', () => {
+    const scheduler = createTestScheduler();
+    const progress = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    draw(el, { progress }, ({ progress }) => ({
+      '--progress': progress.value,
+      '--Mixed-Case': 'kept',
+      backgroundColor: progress.value < 1 ? 'red' : 'green',
+    }));
+    expect(el.style.getPropertyValue('--progress')).toBe('0');
+    expect(el.style.getPropertyValue('--Mixed-Case')).toBe('kept');
+    expect(el.style.backgroundColor).toBe('red');
+    progress.setTarget(1);
+    scheduler.advance(5000);
+    expect(el.style.getPropertyValue('--progress')).toBe('1');
+    expect(el.style.backgroundColor).toBe('green');
+  });
+
+  it('removes a property fn stops returning, or returns as undefined', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    draw(el, { x }, ({ x }) => (x.value === 0 ? { opacity: 0, '--x': 0, color: 'red' } : { opacity: 1, color: undefined }));
+    expect(el.style.getPropertyValue('--x')).toBe('0');
+    x.setTarget(1);
+    scheduler.frame();
+    expect(el.style.opacity).toBe('1');
+    expect(el.style.getPropertyValue('--x')).toBe('');
+    expect(el.style.color).toBe('');
+    expect(el.getAttribute('style')).toBe('opacity: 1;');
+  });
+
+  it('stops writing and leaves the frame loop once disposed, even mid-motion or with a frame pending', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    const fn = vi.fn(({ x }: { x: { value: number } }) => ({ opacity: x.value }));
+    const dispose = draw(el, { x }, fn);
+    x.setTarget(1);
+    scheduler.frame();
+    const writes = countWrites(el);
+    fn.mockClear();
+    // A Jump asks for a frame to draw it; disposing before that frame cancels the write.
+    x.jump(0.5);
+    dispose();
+    scheduler.frame();
+    x.setTarget(0);
+    scheduler.advance(2000);
+    expect(fn).not.toHaveBeenCalled();
+    expect(writes()).toBe(0);
+    expect(scheduler.pendingFrames).toBe(0);
+    // Disposing twice is harmless.
+    dispose();
+  });
+
+  it('draws a Jump on the next frame, once for several Springs jumped together', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    draw(el, { x, y }, ({ x, y }) => ({ transform: `translate(${x.value}px, ${y.value}px)` }));
+    const writes = countWrites(el);
+    x.jump(40);
+    y.jump(30);
+    scheduler.frame();
+    expect(writes()).toBe(1);
+    expect(el.style.transform).toBe('translate(40px, 30px)');
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('draws several elements from one Spring, and disposing one leaves the others drawing', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const [a, b] = [document.createElement('div'), document.createElement('div')];
+    const stopA = draw(a, { x }, ({ x }) => ({ opacity: x.value }));
+    draw(b, { x }, ({ x }) => ({ opacity: x.value }));
+    stopA();
+    x.jump(1);
+    scheduler.frame();
+    expect(a.style.opacity).toBe('0');
+    expect(b.style.opacity).toBe('1');
+  });
+});
+
+describe('onFrame', () => {
+  it('keeps the frame loop running past a callback that throws, until it is disposed', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    let fail = false;
+    const dispose = onFrame({ x }, () => {
+      if (fail) throw new Error('broken callback');
+    });
+    x.setTarget(1);
+    fail = true;
+    expect(() => scheduler.frame()).toThrow('broken callback');
+    dispose();
+    scheduler.advance(5000);
+    expect(x.value).toBe(1);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('calls back at once, then once per frame while any source moves, and stops once disposed', () => {
+    const scheduler = createTestScheduler();
+    const a = spring(0, setting, { scheduler });
+    const b = spring(0, { stiffness: 100, damping: 20 }, { scheduler });
+    const calls: [number, number, number][] = [];
+    const dispose = onFrame({ a, b }, ({ a, b }) => {
+      calls.push([scheduler.time, a.value, b.velocity]);
+    });
+    expect(calls).toEqual([[0, 0, 0]]);
+
+    a.setTarget(1);
+    b.setTarget(1);
+    let frames = 0;
+    while (scheduler.pendingFrames > 0) {
+      scheduler.frame();
+      frames++;
+    }
+    // One call per frame, until the slower Spring comes to Rest.
+    expect(calls).toHaveLength(1 + frames);
+    expect(new Set(calls.map(([time]) => time)).size).toBe(calls.length);
+    expect(calls[calls.length - 1]).toEqual([scheduler.time, 1, 0]);
+
+    dispose();
+    a.setTarget(0);
+    scheduler.advance(1000);
+    expect(calls).toHaveLength(1 + frames);
+  });
+});

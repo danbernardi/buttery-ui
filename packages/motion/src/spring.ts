@@ -1,5 +1,6 @@
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { solveSpring, type Motion, type PhysicsSetting } from './solver.js';
+import { moved } from './source.js';
 
 export type { PhysicsSetting };
 
@@ -65,10 +66,11 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
     if (Math.abs(position - target) < REST_DELTA && Math.abs(velocity) < REST_SPEED) {
       moving = false;
     }
+    moved(self, loop);
     return moving;
   };
 
-  return {
+  const self: Spring = {
     get value() {
       return sample(loop.time()).position;
     },
@@ -95,6 +97,8 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       v0 = 0;
       // At Rest from now on; the loop drops this spring on its next frame.
       moving = false;
+      moved(self, loop);
     },
   };
+  return self;
 }

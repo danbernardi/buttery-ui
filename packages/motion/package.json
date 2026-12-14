@@ -30,13 +30,14 @@
     {
       "name": "core (whole entry)",
       "path": "dist/index.js",
-      "limit": "1 kB"
+      "limit": "1.2 kB"
     }
   ],
   "devDependencies": {
     "@size-limit/preset-small-lib": "^14.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",
+    "jsdom": "^31.2.0",
     "size-limit": "^14.3.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

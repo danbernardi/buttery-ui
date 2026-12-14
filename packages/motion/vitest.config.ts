@@ -12,11 +12,13 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text'],
-      // The spring math and the frame loop are fully covered, and must stay so.
+      // The spring math, the frame loop and drawing are fully covered, and must stay so.
       thresholds: {
         'src/solver.ts': full,
         'src/scheduler.ts': full,
         'src/spring.ts': full,
+        'src/source.ts': full,
+        'src/draw.ts': full,
       },
     },
   },

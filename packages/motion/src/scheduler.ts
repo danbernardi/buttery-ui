@@ -111,15 +111,20 @@ function createLoop(scheduler: Scheduler): Loop {
   let requested = false;
 
   const tick = (time: number) => {
-    requested = false;
     // A frame's timestamp (its vsync) can be earlier than a clock reading taken by an input
     // handler just before it, when that handler started motion from Rest. Clamping keeps loop
     // time from running backwards; it loses no motion, because a Spring's curve starts at the
     // time its Target was set, so a frame stamped before that moment rightly draws the start
     // position, and the next frame advances by the full time since the Target was set.
     frameTime = Math.max(frameTime, time);
-    for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
-    if (jobs.size) request();
+    // A job started during the frame (a draw told by a Spring that it moved) runs in this same
+    // frame, so only what is left afterwards asks for the next one.
+    try {
+      for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
+    } finally {
+      requested = false;
+      if (jobs.size) request();
+    }
   };
 
   const request = () => {
