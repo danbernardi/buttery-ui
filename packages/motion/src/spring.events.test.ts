@@ -255,8 +255,8 @@ describe('start and rest events', () => {
     let restValue: number | undefined;
     s.on('rest', () => (restValue = s.value));
     settle(scheduler);
-    expect(log.at(-2)).toBe('change');
-    expect(log.at(-1)).toBe('rest');
+    expect(log[log.length - 2]).toBe('change');
+    expect(log[log.length - 1]).toBe('rest');
     expect(log.filter((e) => e !== 'change')).toEqual(['start', 'rest']);
     expect(restValue).toBe(1);
   });
@@ -296,7 +296,7 @@ describe('start and rest events', () => {
     scheduler.frame();
     s.jump(7);
     expect(log).toEqual(['start', 'change', 'change', 'rest']);
-    expect(changes.at(-1)).toEqual({ value: 7, velocity: 0 });
+    expect(changes[changes.length - 1]).toEqual({ value: 7, velocity: 0 });
     scheduler.frame();
     expect(log).toHaveLength(4);
   });
