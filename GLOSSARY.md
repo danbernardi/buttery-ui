@@ -7,7 +7,7 @@ A spring-based motion engine, built so that every animation can be interrupted m
 ### Motion
 
 **Spring**:
-A value that moves toward its **Target** following damped spring physics, so its position and velocity are known at every instant.
+A value that moves toward its **Target** following damped spring physics, or **Coasts** on its velocity, so its position and velocity are known at every instant.
 _Avoid_: Tween, animation, transition
 
 **Target**:
@@ -19,7 +19,7 @@ Giving a moving **Spring** a new **Target**: it continues from its current posit
 _Avoid_: Restart, cancel, override
 
 **Interruption**:
-Any input that changes a **Spring**'s course before it reaches **Rest**: a **Retarget**, a **Jump**, or a **Catch**.
+Any input that changes a **Spring**'s course before it reaches **Rest**: a **Retarget**, a **Coast**, a **Jump**, or a **Catch**.
 
 **Jump**:
 Moving a **Spring** straight to a value, with no motion and zero velocity.
@@ -30,8 +30,12 @@ Moving a **Spring**'s position and **Target** by the same amount while keeping i
 _Avoid_: Displace, rebase, offset
 
 **Rest**:
-The state of a **Spring** that sits at its **Target**, close enough in both position and speed to count as stopped.
+The state of a **Spring** that has stopped, at its **Target** or at the end of a **Coast**, close enough in both position and speed to count as stopped.
 _Avoid_: Done, complete, finished, idle (the one exception: the `{ finished }` result of a `setTarget` promise, whose shape the spec fixes)
+
+**Coast**:
+A move in which a **Spring** glides on its velocity and slows at a steady deceleration rate until it stops at its **Projection**, with no spring force pulling it.
+_Avoid_: Decay, inertia, glide, momentum, fling
 
 **Group**:
 Several **Springs** that share one physics setting and are set together, counting as at **Rest** only once all of them are.
@@ -76,7 +80,7 @@ The end of a drag, carrying the pointer's velocity at that moment.
 _Avoid_: Drop, drag end, let go
 
 **Projection**:
-Where a **Release** would carry the element if it kept coasting; used to choose a **Snap point**.
+Where a **Coast** with a given velocity comes to **Rest**; used to choose a **Snap point** on **Release**.
 _Avoid_: Prediction, momentum target
 
 **Snap point**:
