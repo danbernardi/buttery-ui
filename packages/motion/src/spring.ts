@@ -7,6 +7,18 @@ export type { PhysicsSetting };
 export interface SpringOptions {
   /** Where frames and time come from. Defaults to {@link animationFrameScheduler}. */
   scheduler?: Scheduler;
+  /**
+   * Distance from the Target, in the value's own units, within which the Spring may come to
+   * Rest. By default it is relative to each move: 1/1000 of the distance travelled (counting the
+   * momentum it starts with), with a tiny absolute minimum, so pixel and 0→1 Springs alike stop
+   * when they visibly stop. Set it for unusual units.
+   */
+  restDistance?: number;
+  /**
+   * Speed, in units per second, below which the Spring may come to Rest (once it is also within
+   * the rest distance). Defaults to 10 × the rest distance in effect.
+   */
+  restSpeed?: number;
 }
 
 export interface SetTargetOptions {
@@ -34,10 +46,12 @@ export interface Spring {
   jump(value: number): void;
 }
 
-/** Distance from the Target that counts as arrived, in the value's own units. */
-const REST_DELTA = 0.001;
-/** Speed that counts as stopped, in units per second. */
-const REST_SPEED = 0.01;
+/** The default rest distance, as a fraction of the distance a move travels. */
+const REST_FRACTION = 0.001;
+/** The smallest default rest distance, in the value's own units. */
+const REST_MIN = 1e-6;
+/** The default rest speed, in units per second, per unit of rest distance. */
+const REST_SPEED_RATIO = 10;
 
 /**
  * Creates a Spring at Rest at `initial`.
@@ -51,15 +65,24 @@ const REST_SPEED = 0.01;
  * const x = spring(0, 'snappy');
  * x.setTarget(100);
  */
-export function spring(initial: number, setting?: SpringSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
+export function spring(
+  initial: number,
+  setting?: SpringSetting,
+  { scheduler = animationFrameScheduler, restDistance, restSpeed }: SpringOptions = {},
+): Spring {
   const loop = loopFor(scheduler);
   const physics = toPhysics(setting);
+  // Undamped angular frequency: turns a starting velocity into how far it would carry.
+  const w0 = Math.sqrt(physics.stiffness / (physics.mass ?? 1));
   // The current curve: it left `from` at time `t0` with velocity `v0`, heading for `target`.
   let from = initial;
   let target = initial;
   let v0 = 0;
   let t0 = 0;
   let moving = false;
+  // Rest thresholds of the current curve.
+  let restAt = 0;
+  let restBelow = 0;
 
   const sample = (time: number): Motion => {
     if (!moving) return { position: target, velocity: 0 };
@@ -69,7 +92,7 @@ export function spring(initial: number, setting?: SpringSetting, { scheduler = a
 
   const step: Job = (time) => {
     const { position, velocity } = sample(time);
-    if (Math.abs(position - target) < REST_DELTA && Math.abs(velocity) < REST_SPEED) {
+    if (Math.abs(position - target) < restAt && Math.abs(velocity) < restBelow) {
       moving = false;
     }
     return moving;
@@ -92,6 +115,9 @@ export function spring(initial: number, setting?: SpringSetting, { scheduler = a
       v0 = velocity ?? motion.velocity;
       t0 = time;
       target = next;
+      // How far this move travels: the distance to the Target, plus how far its momentum alone would carry it.
+      restAt = restDistance ?? Math.max(REST_MIN, REST_FRACTION * (Math.abs(from - target) + Math.abs(v0) / w0));
+      restBelow = restSpeed ?? REST_SPEED_RATIO * restAt;
       if (!moving && (from !== target || v0 !== 0)) {
         moving = true;
         loop.start(step);

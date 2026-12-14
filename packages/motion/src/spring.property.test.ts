@@ -12,7 +12,7 @@ const velocity = fc.double({ min: -5000, max: 5000, noNaN: true });
 
 /** Seconds of virtual time in one tiny probe frame. */
 const PROBE_MS = 1e-3;
-/** Distance from the Target at which a Spring counts as at Rest (documented in spring.ts). */
+/** Distance from the Target at which these Springs may come to Rest (set explicitly below). */
 const REST_DELTA = 0.001;
 
 describe('Retarget (property)', () => {
@@ -27,7 +27,7 @@ describe('Retarget (property)', () => {
         fc.option(velocity, { nil: undefined }),
         ({ stiffness, damping, mass }, initial, first, second, retargetAt, handoff) => {
           const scheduler = createTestScheduler();
-          const s = spring(initial, { stiffness, damping, mass }, { scheduler });
+          const s = spring(initial, { stiffness, damping, mass }, { scheduler, restDistance: REST_DELTA });
           s.setTarget(first);
           scheduler.advance(retargetAt);
 
