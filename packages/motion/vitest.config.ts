@@ -7,10 +7,13 @@ export default defineConfig({
     // Plain Node, no DOM globals: the core must import and run without a browser.
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Gestures need real pointer events and layout: they run in the browser project
+    // (vitest.browser.config.ts), which also measures their coverage.
+    exclude: ['src/**/*.browser.test.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts'],
+      exclude: ['src/**/*.test.ts', 'src/gestures/**'],
       reporter: ['text'],
       // The spring math, the frame loop and drawing are fully covered, and must stay so.
       thresholds: {
