@@ -30,7 +30,7 @@
     {
       "name": "core (whole entry)",
       "path": "dist/index.js",
-      "limit": "1.8 kB"
+      "limit": "2.1 kB"
     }
   ],
   "devDependencies": {

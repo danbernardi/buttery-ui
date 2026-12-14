@@ -20,6 +20,7 @@ export default defineConfig({
         'src/source.ts': full,
         'src/draw.ts': full,
         'src/settings.ts': full,
+        'src/group.ts': full,
       },
     },
   },
