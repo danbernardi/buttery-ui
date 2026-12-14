@@ -7,7 +7,7 @@ export default defineConfig({
     // Plain Node, no DOM globals: the core must import and run without a browser.
     environment: 'node',
     include: ['src/**/*.test.ts'],
-    // gesture() and draggable() need real pointer events and layout: their tests run in the browser project
+    // gesture(), draggable(), autoSize() and layout() need real pointer events and layout: their tests run in the browser project
     // (vitest.browser.config.ts), which also measures their coverage.
     exclude: ['src/**/*.browser.test.ts'],
     coverage: {
@@ -18,6 +18,7 @@ export default defineConfig({
         'src/gestures/gesture.ts',
         'src/gestures/velocity.ts',
         'src/gestures/draggable.ts',
+        'src/layout/auto-size.ts',
         'src/layout/layout.ts',
       ],
       reporter: ['text'],
