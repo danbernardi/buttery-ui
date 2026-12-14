@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isReducedMotion, setReducedMotion } from './index.js';
+import { createTestScheduler, group, isReducedMotion, setReducedMotion, spring, type SpringSetting } from './index.js';
 
 afterEach(() => {
   setReducedMotion('system');
@@ -67,5 +67,111 @@ describe('reduced motion: forcing it', () => {
     expect(isReducedMotion()).toBe(true);
     preference.matches = false;
     expect(isReducedMotion()).toBe(false);
+  });
+});
+
+/** Runs `setting` from 0 to 100 to Rest, frame by frame, and returns every value it drew. */
+const run = (setting: SpringSetting, options: Parameters<typeof spring>[2] = {}) => {
+  const scheduler = createTestScheduler();
+  const x = spring(0, setting, { ...options, scheduler });
+  x.setTarget(100);
+  const values: number[] = [];
+  while (scheduler.pendingFrames > 0) {
+    scheduler.frame();
+    values.push(x.value);
+  }
+  return values;
+};
+
+describe('reduced motion: Springs', () => {
+  it('moves as set when reduced motion is off', () => {
+    setReducedMotion(false);
+    expect(Math.max(...run('bouncy'))).toBeGreaterThan(110);
+  });
+
+  it("swaps a Spring's setting for the snappy Preset by default, so it never overshoots", () => {
+    const snappy = run('snappy');
+    setReducedMotion(true);
+    const reduced = run('bouncy');
+    expect(reduced).toEqual(snappy);
+    expect(Math.max(...reduced)).toBeLessThanOrEqual(100);
+  });
+
+  it('keeps the snappy Preset when the setting changes mid-flight', () => {
+    setReducedMotion(true);
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'gentle', { scheduler });
+    const snappy = spring(0, 'snappy', { scheduler });
+    x.setTarget(100);
+    snappy.setTarget(100);
+    scheduler.advance(50);
+    x.setSetting('bouncy');
+    scheduler.advance(50);
+    expect(x.value).toBeCloseTo(snappy.value, 9);
+  });
+
+  it("jumps straight to each Target with 'instant', finished at once and with no motion", async () => {
+    setReducedMotion(true);
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler, reducedMotion: 'instant' });
+    const events: string[] = [];
+    x.on('start', () => events.push('start'));
+    x.on('change', ({ value, velocity }) => events.push(`change ${value} ${velocity}`));
+    x.on('rest', () => events.push('rest'));
+    const result = x.setTarget(100);
+    expect(x.value).toBe(100);
+    expect(x.velocity).toBe(0);
+    expect(scheduler.pendingFrames).toBe(0);
+    expect(events).toEqual(['change 100 0']);
+    await expect(result).resolves.toEqual({ finished: true });
+  });
+
+  it("moves exactly as set with 'keep', for motion that is itself the content", () => {
+    setReducedMotion(false);
+    const normal = run('bouncy');
+    setReducedMotion(true);
+    expect(run('bouncy', { reducedMotion: 'keep' })).toEqual(normal);
+  });
+
+  it('applies from the next Target: a move already under way finishes as it started', () => {
+    setReducedMotion(false);
+    const normal = run('bouncy');
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler });
+    x.setTarget(100);
+    const values: number[] = [];
+    scheduler.frame();
+    values.push(x.value);
+    setReducedMotion(true);
+    while (scheduler.pendingFrames > 0) {
+      scheduler.frame();
+      values.push(x.value);
+    }
+    expect(values).toEqual(normal);
+
+    x.setTarget(0);
+    scheduler.advance(5000);
+    expect(x.value).toBe(0);
+  });
+
+  it('follows the OS preference changing between Targets', async () => {
+    const { query } = osPreference(false);
+    const motion = await freshImport();
+    const scheduler = motion.createTestScheduler();
+    const x = motion.spring(0, 'bouncy', { scheduler, reducedMotion: 'instant' });
+    x.setTarget(100);
+    expect(x.value).toBe(0);
+    query.matches = true;
+    x.setTarget(200);
+    expect(x.value).toBe(200);
+  });
+
+  it('gives every member of a Group the same choice', async () => {
+    setReducedMotion(true);
+    const scheduler = createTestScheduler();
+    const box = group({ x: 0, y: 0 }, 'bouncy', { scheduler, reducedMotion: 'instant' });
+    const result = box.setTarget({ x: 100, y: 50 });
+    expect(box.value).toEqual({ x: 100, y: 50 });
+    await expect(result).resolves.toEqual({ finished: true });
   });
 });

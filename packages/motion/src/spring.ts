@@ -1,3 +1,4 @@
+import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
 import { solveSpring, type PhysicsSetting } from './solver.js';
@@ -21,6 +22,13 @@ export interface SpringOptions {
    * the rest distance). Defaults to 10 × the rest distance in effect.
    */
   restSpeed?: number;
+  /**
+   * What this Spring does while Reduced motion is in effect (see {@link isReducedMotion}):
+   * `'snappy'` moves with the `snappy` Preset, settling quickly with no overshoot; `'instant'`
+   * Jumps straight to each new Target; `'keep'` moves as usual, for motion that is itself the
+   * content. It applies from each new Target. Defaults to `'snappy'`.
+   */
+  reducedMotion?: ReducedMotionBehavior;
 }
 
 /** Options for {@link Spring.setTarget}. */
@@ -155,9 +163,14 @@ const REST_SPEED_RATIO = 10;
 export function spring(
   initial: number,
   setting?: SpringSetting,
-  { scheduler = animationFrameScheduler, restDistance, restSpeed }: SpringOptions = {},
+  { scheduler = animationFrameScheduler, restDistance, restSpeed, reducedMotion = 'snappy' }: SpringOptions = {},
 ): Spring {
   const loop = loopFor(scheduler);
+  /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
+  const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
+  /** The physics to move with under `setting`: the `snappy` Preset instead in Reduced motion. */
+  const physicsFor = () => toPhysics(reduced('snappy') ? 'snappy' : setting);
+  // The physics of the current curve.
   let physics = toPhysics(setting);
   // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
   // displacement from the Target, so a Shift moves only `target` and leaves the curve untouched.
@@ -218,8 +231,13 @@ export function spring(
       return target;
     },
     setTarget(next, { velocity } = {}) {
+      if (reduced('instant')) {
+        self.jump(next);
+        return Promise.resolve({ finished: true });
+      }
       const time = loop.time();
       const motion = sample(time);
+      physics = physicsFor();
       const previousTarget = target;
       d0 = motion.value - next;
       v0 = velocity ?? motion.velocity;
@@ -265,7 +283,8 @@ export function spring(
       d0 = motion.value - target;
       v0 = motion.velocity;
       t0 = time;
-      physics = toPhysics(next);
+      setting = next;
+      physics = physicsFor();
     },
     shift(delta) {
       target += delta;
