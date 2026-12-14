@@ -14,9 +14,10 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
-    /* The motion package from source, through its public entry only (see vite.config.ts) */
+    /* The motion package from source, through its public entries only (see vite.config.ts) */
     "paths": {
-      "@buttery-ui/motion": ["./packages/motion/src/index.ts"]
+      "@buttery-ui/motion": ["./packages/motion/src/index.ts"],
+      "@buttery-ui/motion/gestures": ["./packages/motion/src/gestures/index.ts"]
     },
 
     /* Linting */

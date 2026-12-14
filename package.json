@@ -13,6 +13,7 @@
     "test": "vitest",
     "motion:build": "pnpm --filter @buttery-ui/motion build",
     "motion:test": "pnpm --filter @buttery-ui/motion test --run --coverage",
+    "motion:test:browser": "pnpm --filter @buttery-ui/motion test:browser --run --coverage",
     "motion:size": "pnpm --filter @buttery-ui/motion size",
     "changeset": "changeset",
     "version-packages": "changeset version",

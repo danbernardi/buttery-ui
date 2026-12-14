@@ -7,10 +7,13 @@ export default defineConfig({
     // Plain Node, no DOM globals: the core must import and run without a browser.
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // gesture() and draggable() need real pointer events and layout: their tests run in the browser project
+    // (vitest.browser.config.ts), which also measures their coverage.
+    exclude: ['src/**/*.browser.test.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts'],
+      exclude: ['src/**/*.test.ts', 'src/gestures/gesture.ts', 'src/gestures/velocity.ts', 'src/gestures/draggable.ts'],
       reporter: ['text'],
       // The spring math, the frame loop and drawing are fully covered, and must stay so.
       thresholds: {
@@ -19,12 +22,16 @@ export default defineConfig({
         'src/spring.ts': full,
         'src/source.ts': full,
         'src/listeners.ts': full,
+        'src/bounds.ts': full,
         'src/draw.ts': full,
         'src/settings.ts': full,
         'src/group.ts': full,
         'src/derive.ts': full,
         'src/effects.ts': full,
         'src/reduced.ts': full,
+        'src/deceleration.ts': full,
+        'src/gestures/snap.ts': full,
+        'src/gestures/rubber-band.ts': full,
       },
     },
   },

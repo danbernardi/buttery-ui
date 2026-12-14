@@ -16,6 +16,13 @@ First picks for the portal once the engine lands: a, b, c, d, e, f, h, i, k, l, 
 - **e. Carousel** [existing]: **Velocity handoff**, slide effects driven by velocity.
 - **f. Swipe-to-dismiss stack**: Toast [existing], or a card-deck variant.
 - **g. Pull to refresh**: a pure **Rubber band** demo.
+- **q. Proximity capture (fling-to-dock)**: throw an object and it **Coasts** on its **Release** velocity until it passes near a catcher, then **Retargets** to it. Because a Retarget keeps position and velocity, the object curves into the catcher instead of jumping (`snappy` turns in cleanly, `bouncy` swings past and settles). The Coast's promise resolving `{ finished: false }` signals the capture. Variants:
+  - **Hard capture**: switch Target once inside a radius; lock it in, or use a larger release radius, so it can't flip between catchers.
+  - **Gravity well**: retarget every frame to a point blended between the landing spot and the catcher by distance, so paths bend gradually and a fast fly-by can escape.
+  - **Moving catcher**: keep retargeting to the catcher after capture so the object stays attached.
+  - Contrast with **Projection** snap selection, which predicts at release: proximity reacts to the actual path, so a throw aimed past a catcher can still be snagged. The two combine (predict, then let proximity override).
+  - Planned as the M3 fling-to-dock demo (BRI-30), on top of **Coast** (BRI-29, ADR 0003). Not a `draggable()` option yet; if it proves general, it could become one next to Snap points.
+  - Side-view throws with real gravity (falling, bouncing) wait for the M5.5 · Physics milestone.
 
 ## Effects (designing with velocity)
 
