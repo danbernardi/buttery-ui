@@ -167,7 +167,12 @@ const REST_SPEED_RATIO = 10;
 export function spring(
   initial: number,
   setting?: SpringSetting,
-  { scheduler = animationFrameScheduler, restDistance, restSpeed, reducedMotion = 'snappy' }: SpringOptions = {},
+  {
+    scheduler = animationFrameScheduler,
+    restDistance: givenRestDistance,
+    restSpeed: givenRestSpeed,
+    reducedMotion = 'snappy',
+  }: SpringOptions = {},
 ): Spring {
   const loop = loopFor(scheduler);
   /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
@@ -183,9 +188,10 @@ export function spring(
   let v0 = 0;
   let t0 = 0;
   let moving = false;
-  // Rest thresholds of the current move.
-  let restAt = 0;
-  let restBelow = 0;
+  // Rest thresholds of the current move: it may come to Rest once within `restDistance` of the
+  // Target and slower than `restSpeed`.
+  let restDistance = 0;
+  let restSpeed = 0;
   // Resolves the promise of the Target being moved to, if any.
   let pending: ((result: SpringResult) => void) | undefined;
   /** Hands back the pending promise's resolver, leaving none pending. */
@@ -208,17 +214,32 @@ export function spring(
     return { value: target + position, velocity };
   };
 
+  /**
+   * Starts a new curve from where the Spring is now, toward `to`, under the physics of the
+   * current setting: from the current velocity, or from `velocity` if given.
+   */
+  const restart = (to: number, velocity?: number) => {
+    const time = loop.time();
+    const motion = sample(time);
+    physics = physicsFor();
+    d0 = motion.value - to;
+    v0 = velocity ?? motion.velocity;
+    t0 = time;
+    target = to;
+  };
+
   const step: Job = (time) => {
     // A Jump already brought it to Rest since the last frame.
     if (!moving) return false;
     const motion = sample(time);
     let arrived: typeof pending;
-    if (Math.abs(motion.value - target) < restAt && Math.abs(motion.velocity) < restBelow) {
+    if (Math.abs(motion.value - target) < restDistance && Math.abs(motion.velocity) < restSpeed) {
       moving = false;
       // Taken before any listener runs, so a listener's new Target gets a promise of its own.
       arrived = takePending();
     }
-    emit('change', sample(time));
+    // At Rest, the sample is exactly the Target with zero velocity.
+    emit('change', moving ? motion : { value: target, velocity: 0 });
     if (!moving) emit('rest', undefined);
     arrived?.({ finished: true });
     return moving;
@@ -239,19 +260,14 @@ export function spring(
         self.jump(next);
         return Promise.resolve({ finished: true });
       }
-      const time = loop.time();
-      const motion = sample(time);
-      physics = physicsFor();
       const previousTarget = target;
-      d0 = motion.value - next;
-      v0 = velocity ?? motion.velocity;
-      t0 = time;
-      target = next;
+      restart(next, velocity);
       // How far this move travels: the distance to the Target, plus how far its momentum alone
       // would carry it (velocity over the undamped angular frequency).
       const w0 = Math.sqrt(physics.stiffness / (physics.mass ?? 1));
-      restAt = restDistance ?? Math.max(REST_MIN, REST_FRACTION * (Math.abs(d0) + Math.abs(v0) / w0));
-      restBelow = restSpeed ?? REST_SPEED_RATIO * restAt;
+      restDistance =
+        givenRestDistance ?? Math.max(REST_MIN, REST_FRACTION * (Math.abs(d0) + Math.abs(v0) / w0));
+      restSpeed = givenRestSpeed ?? REST_SPEED_RATIO * restDistance;
       takePending()?.({ finished: false });
       let resolve!: (result: SpringResult) => void;
       const result = new Promise<SpringResult>((r) => (resolve = r));
@@ -281,14 +297,9 @@ export function spring(
       if (wasMoving) emit('rest', undefined);
     },
     setSetting(next) {
-      // Start a new curve from where this one is now, under the new physics.
-      const time = loop.time();
-      const motion = sample(time);
-      d0 = motion.value - target;
-      v0 = motion.velocity;
-      t0 = time;
+      // Not a new move: the Target and the move's Rest thresholds stay as they are.
       setting = next;
-      physics = physicsFor();
+      restart(target);
     },
     shift(delta) {
       target += delta;
