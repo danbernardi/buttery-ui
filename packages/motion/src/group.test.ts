@@ -31,6 +31,50 @@ describe('group', () => {
     expect(g.springs.y.value).toBe(reference.value);
     expect(g.velocity).toEqual({ x: reference.velocity, y: reference.velocity });
   });
+
+  it.each([['bouncy' as const], [{ duration: 0.4, bounce: 0.2 }]])('accepts any setting form: %j', (setting) => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0 }, setting, { scheduler });
+    const reference = spring(0, setting, { scheduler });
+    g.setTarget({ x: 100 });
+    reference.setTarget(100);
+    scheduler.advance(150);
+    expect(g.springs.x.value).toBe(reference.value);
+  });
+
+  it('defaults to the smooth Preset', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0 }, undefined, { scheduler });
+    const reference = spring(0, 'smooth', { scheduler });
+    g.setTarget({ x: 100 });
+    reference.setTarget(100);
+    scheduler.advance(150);
+    expect(g.springs.x.value).toBe(reference.value);
+  });
+
+  it('changes every member’s setting at once, mid-flight', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    const reference = spring(0, wobbly, { scheduler });
+    g.setTarget({ x: 100, y: 100 });
+    reference.setTarget(100);
+    scheduler.advance(100);
+
+    g.setSetting('snappy');
+    reference.setSetting('snappy');
+    scheduler.advance(100);
+
+    expect(g.value).toEqual({ x: reference.value, y: reference.value });
+  });
+
+  it('lets one member take different physics without affecting the others', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    g.springs.y.setSetting('gentle');
+    g.setTarget({ x: 100, y: 100 });
+    scheduler.advance(100);
+    expect(g.springs.x.value).not.toBe(g.springs.y.value);
+  });
 });
 
 describe('group.setTarget', () => {

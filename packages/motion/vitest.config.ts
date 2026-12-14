@@ -18,6 +18,7 @@ export default defineConfig({
         'src/scheduler.ts': full,
         'src/spring.ts': full,
         'src/settings.ts': full,
+        'src/group.ts': full,
       },
     },
   },
