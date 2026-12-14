@@ -2,11 +2,18 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
 import { PictureInPicture } from './PictureInPicture';
 import { CORNERS } from './pictureInPictureLayout';
-import { frame, from, positionOf, rest } from './storyHelpers';
+import { editablePhysics, frame, from, motionArgTypes, positionOf, rest } from './storyHelpers';
 
 const meta = {
   component: PictureInPicture,
   parameters: { layout: 'centered' },
+  // The component's defaults, filled in so every control starts editable.
+  args: {
+    setting: editablePhysics('smooth'),
+    deceleration: 'slippery',
+    rubberBand: 80,
+  },
+  argTypes: motionArgTypes,
 } satisfies Meta<typeof PictureInPicture>;
 
 export default meta;

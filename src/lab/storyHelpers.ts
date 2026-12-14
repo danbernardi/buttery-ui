@@ -1,5 +1,23 @@
-/** Helpers for the play functions of the lab's drag demos: frames, pointer coordinates, Rest. */
+/** Helpers for the lab's drag demos: their controls, and their play functions' frames, pointer coordinates and Rest. */
+import { toPhysics, type PresetName } from '@buttery-ui/motion';
+import type { ArgTypes } from '@storybook/react-vite';
 import { readPosition, type Point } from './point';
+
+/**
+ * A Preset written out as `{ stiffness, damping, mass }`, rounded to one decimal place, so the
+ * Storybook control starts filled in with numbers you can edit rather than empty.
+ */
+export function editablePhysics(preset: PresetName) {
+  const { stiffness, damping, mass = 1 } = toPhysics(preset);
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return { stiffness: round(stiffness), damping: round(damping), mass: round(mass) };
+}
+
+/** Controls for the `setting` and `deceleration` props the drag demos share. */
+export const motionArgTypes = {
+  setting: { control: 'object' },
+  deceleration: { control: 'select', options: ['slippery', 'firm', 'sticky'] },
+} satisfies Partial<ArgTypes>;
 
 /** Waits for the next frame; resolves with its time, in ms. */
 export const frame = () => new Promise<number>(requestAnimationFrame);

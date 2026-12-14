@@ -1,13 +1,21 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
 import { FlingToDock } from './FlingToDock';
-import { BOUNDS, DOCKS, START } from './flingToDockLayout';
+import { BOUNDS, CAPTURE_RADIUS, DOCKS, PUCK, START } from './flingToDockLayout';
 import type { Point } from './point';
-import { frame, from, path, positionOf, restOf, type Sample } from './storyHelpers';
+import { editablePhysics, frame, from, motionArgTypes, path, positionOf, restOf, type Sample } from './storyHelpers';
 
 const meta = {
   component: FlingToDock,
   parameters: { layout: 'centered' },
+  // The component's defaults, filled in so every control starts editable.
+  args: {
+    setting: editablePhysics('snappy'),
+    deceleration: 'slippery',
+    radius: CAPTURE_RADIUS,
+    rubberBand: PUCK,
+  },
+  argTypes: motionArgTypes,
 } satisfies Meta<typeof FlingToDock>;
 
 export default meta;
