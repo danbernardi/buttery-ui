@@ -1,17 +1,20 @@
 import { derive, type Derived } from './derive.js';
+import { isReducedMotion } from './reduced.js';
 import type { Source } from './source.js';
 import type { Motion } from './spring.js';
 
 // Effects: ready-made Derived values driven by velocity. Each is a few lines on top of
 // `derive`, meant to be read as an example of writing your own. Every Effect is neutral when
-// its source's velocity is 0, so it settles back as its source comes to Rest.
+// its source's velocity is 0, so it settles back as its source comes to Rest, and is held
+// neutral in Reduced motion, where it sees a velocity of 0.
 
 /**
  * Derives an Effect from one source's value and velocity (internal). The one place every
- * Effect samples its source, so they all stay neutral at velocity 0 together.
+ * Effect samples its source, so they all stay neutral at velocity 0 together, and all turn
+ * neutral in Reduced motion by seeing velocity 0.
  */
 const effect = (source: Source, fn: (motion: Motion) => number): Derived =>
-  derive({ source }, ({ source }) => fn(source));
+  derive({ source }, ({ source }) => fn(isReducedMotion() ? { value: source.value, velocity: 0 } : source));
 
 /** Options for {@link stretch}. */
 export interface StretchOptions {
@@ -37,7 +40,7 @@ export interface Stretch {
 /**
  * A volume-preserving stretch: the faster `source` moves, the longer an element grows along its
  * motion and the thinner across it, with `along × across = 1` so it never looks bigger or
- * smaller. Neutral (`1`, `1`) at Rest.
+ * smaller. Neutral (`1`, `1`) at Rest, and throughout Reduced motion.
  *
  * @param source - What drives it, usually the Spring of the axis the element moves along.
  * @param options - How much it stretches, and how fast it must move to.
@@ -76,7 +79,7 @@ export interface TiltOptions {
 /**
  * A tilt: an angle, in degrees, that leans with the velocity of `source`, positive while it moves
  * up its axis and negative while it moves down, easing toward `max` the faster it goes. Neutral
- * (`0`) at Rest, so whatever it tilts settles flat.
+ * (`0`) at Rest, so whatever it tilts settles flat, and throughout Reduced motion.
  *
  * @param source - What drives it, such as the Spring of a dragged card's x position.
  * @param options - How far it leans, and how fast it must move to.

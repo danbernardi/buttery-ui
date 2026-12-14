@@ -1,4 +1,5 @@
 import type { Samples, Sources } from './draw.js';
+import { isReducedMotion } from './reduced.js';
 import type { Loop } from './scheduler.js';
 import { moved, watch, type Source } from './source.js';
 
@@ -26,8 +27,9 @@ export interface Derived extends Source {
 /**
  * Derives a value from the value and velocity of one or more sources: Springs, other Derived
  * values, any {@link Source}. `fn` runs lazily, when the value or velocity is read, and at most
- * once per frame in which a source moved; in a frame where no source moved, nothing runs. `fn`
- * should be pure: it only turns numbers into a number.
+ * once per frame in which a source moved; in a frame where no source moved, nothing runs (except
+ * once when Reduced motion turns on or off, so an `fn` that checks {@link isReducedMotion} is
+ * current at once). `fn` should be pure: it only turns numbers into a number.
  *
  * A small composition helper, not a reactive framework: it follows exactly the sources it is
  * given, by name, like `draw`.
@@ -45,6 +47,8 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
   let value = 0;
   let velocity = 0;
   let stale = true;
+  // Whether Reduced motion was in effect when `value` was computed.
+  let reduced: boolean | undefined;
   let loop: Loop | undefined;
   // When `value` was computed, and the value and time of the frame computed before that one.
   let at: number | undefined;
@@ -52,8 +56,11 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
   let beforeAt: number | undefined;
 
   const read = () => {
-    if (!stale) return;
+    // Also recomputed when Reduced motion turned on or off, so an `fn` that checks it (as every
+    // Effect does) is current the moment it changes, even while its sources are still.
+    if (!stale && reduced === isReducedMotion()) return;
     stale = false;
+    reduced = isReducedMotion();
     const time = loop?.time();
     if (time !== at) {
       before = value;

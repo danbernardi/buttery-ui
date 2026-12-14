@@ -23,6 +23,7 @@ export default defineConfig({
         'src/group.ts': full,
         'src/derive.ts': full,
         'src/effects.ts': full,
+        'src/reduced.ts': full,
       },
     },
   },

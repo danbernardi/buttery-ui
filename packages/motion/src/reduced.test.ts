@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTestScheduler, group, isReducedMotion, setReducedMotion, spring, type SpringSetting } from './index.js';
+import {
+  createTestScheduler,
+  derive,
+  group,
+  isReducedMotion,
+  setReducedMotion,
+  spring,
+  stretch,
+  tilt,
+  type SpringSetting,
+} from './index.js';
 
 afterEach(() => {
   setReducedMotion('system');
@@ -173,5 +183,63 @@ describe('reduced motion: Springs', () => {
     const result = box.setTarget({ x: 100, y: 50 });
     expect(box.value).toEqual({ x: 100, y: 50 });
     await expect(result).resolves.toEqual({ finished: true });
+  });
+});
+
+describe('reduced motion: Effects', () => {
+  it('holds stretch and tilt neutral while their source moves', () => {
+    setReducedMotion(true);
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler, reducedMotion: 'keep' });
+    const { along, across } = stretch(x);
+    const lean = tilt(x);
+    x.setTarget(500, { velocity: 4000 });
+    while (scheduler.pendingFrames > 0) {
+      scheduler.frame();
+      expect([along.value, across.value, lean.value]).toEqual([1, 1, 0]);
+    }
+  });
+
+  it('turns neutral the moment Reduced motion turns on mid-flight, and back when it turns off', () => {
+    setReducedMotion(false);
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler, reducedMotion: 'keep' });
+    const { along, across } = stretch(x);
+    const lean = tilt(x);
+    x.setTarget(500, { velocity: 4000 });
+    scheduler.frame();
+    expect(along.value).toBeGreaterThan(1);
+    expect(lean.value).toBeGreaterThan(0);
+
+    setReducedMotion(true);
+    expect([along.value, across.value, lean.value]).toEqual([1, 1, 0]);
+
+    setReducedMotion(false);
+    expect(along.value).toBeGreaterThan(1);
+    expect(across.value).toBeCloseTo(1 / along.value, 12);
+    expect(lean.value).toBeGreaterThan(0);
+  });
+
+  it('turns neutral when the OS preference changes, even while time is paused', async () => {
+    const { query } = osPreference(false);
+    const motion = await freshImport();
+    const scheduler = motion.createTestScheduler();
+    const x = motion.spring(0, 'bouncy', { scheduler });
+    const lean = motion.tilt(x);
+    x.setTarget(500, { velocity: 4000 });
+    scheduler.frame();
+    motion.timeControl(scheduler).pause();
+    expect(lean.value).toBeGreaterThan(0);
+    query.matches = true;
+    expect(lean.value).toBe(0);
+  });
+
+  it('leaves other Derived values driven by velocity as they are', () => {
+    setReducedMotion(true);
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler });
+    const speed = derive({ x }, ({ x }) => x.velocity);
+    x.setTarget(0, { velocity: 4000 });
+    expect(speed.value).toBe(4000);
   });
 });
