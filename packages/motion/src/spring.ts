@@ -60,6 +60,9 @@ export interface Spring {
    * Retarget or a Jump interrupts it first. It resolves at once if there is nowhere to
    * move, and it never rejects.
    *
+   * In Reduced motion it moves with the `snappy` Preset instead, or Jumps to `target` and
+   * resolves `{ finished: true }` at once, as the Spring's `reducedMotion` option says.
+   *
    * @example
    * const { finished } = await x.setTarget(100);
    * if (finished) showNextStep();
