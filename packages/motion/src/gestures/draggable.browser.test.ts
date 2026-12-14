@@ -333,6 +333,22 @@ describe('draggable', () => {
     });
   });
 
+  it('emits one full gesture in order: press, catch, dragStart, drag, release, then settle', async () => {
+    const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200] } });
+    const seen: string[] = [];
+    for (const type of ['press', 'catch', 'dragStart', 'drag', 'release', 'tap', 'cancel', 'settle'] as const) {
+      d.on(type, () => seen.push(type));
+    }
+    x.setTarget(200);
+    scheduler.advance(50);
+    await drag(scheduler, [
+      [150, 150],
+      [170, 150],
+      [190, 150],
+    ]);
+    expect(seen).toEqual(['press', 'catch', 'dragStart', 'drag', 'drag', 'release', 'settle']);
+  });
+
   it('emits the gesture events, after it has moved the Springs', async () => {
     const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200] } });
     const seen: string[] = [];
