@@ -4,7 +4,7 @@
 
 Add the math behind gestures, as pure functions with one signature each.
 
-- `projection(position, velocity, deceleration?)`: the Projection, where a Coast from `position` with `velocity` (units per second) comes to Rest. Velocity slows at a steady rate, as in native scroll views. `deceleration` is a Preset name or the fraction of velocity kept every millisecond; `decelerations` lists the Presets: `slippery` (0.998, the default), `firm` (0.99) and `sticky` (0.98). In Reduced motion it uses `sticky` (or the given rate, if stickier), so a flick travels a shorter distance. Exported from the core entry, and again from `@buttery-ui/motion/gestures`. New types: `Deceleration`, `DecelerationName`.
+- `projection(position, velocity, deceleration?)`: the Projection, where a Coast from `position` with `velocity` (units per second) comes to Rest. Velocity slows at a steady rate, as in native scroll views. `deceleration` is a Preset name or the fraction of velocity kept every millisecond; `decelerations` lists the Presets: `slippery` (0.998, the default), `firm` (0.99) and `sticky` (0.98). In Reduced motion it uses `sticky` (or the given rate, if stickier), so a flick travels a shorter distance. Both `projection` and `decelerations` are exported from the core entry, and again from `@buttery-ui/motion/gestures`. New types: `Deceleration`, `DecelerationName`.
 
 A new entry point, `@buttery-ui/motion/gestures`, within a size budget of 1.8 kB, minified and brotlied, checked in CI:
 

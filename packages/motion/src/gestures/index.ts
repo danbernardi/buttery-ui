@@ -3,7 +3,7 @@
  *
  * This entry has no import side effects and touches no browser globals.
  */
-export { projection } from '../deceleration.js';
+export { decelerations, projection } from '../deceleration.js';
 export type { Deceleration, DecelerationName } from '../deceleration.js';
 export { selectSnapPoint } from './snap.js';
 export type { SnapOptions } from './snap.js';
