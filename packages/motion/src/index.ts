@@ -14,5 +14,7 @@ export type {
   SpringOptions,
   SpringResult,
 } from './spring.js';
+export { group } from './group.js';
+export type { Group, GroupOptions } from './group.js';
 export { animationFrameScheduler, createTestScheduler } from './scheduler.js';
 export type { Scheduler, TestScheduler, TestSchedulerOptions } from './scheduler.js';
