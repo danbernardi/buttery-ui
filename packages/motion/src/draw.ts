@@ -9,11 +9,14 @@ export interface Sample {
   velocity: number;
 }
 
-/** Named sources to draw from, such as `{ x, y }`: Springs (and, later, Derived values). */
-export type Sources = Record<string, Source>;
+/**
+ * Named sources to draw from, such as `{ x, y }`: an object (or interface) whose every property
+ * is a {@link Source}, i.e. a Spring (and, later, a Derived value).
+ */
+export type Sources<S> = { [K in keyof S]: Source };
 
 /** The {@link Sample} of every source, under the same names as the sources. */
-export type Samples<S extends Sources> = { [K in keyof S]: Sample };
+export type Samples<S extends Sources<S>> = { [K in keyof S]: Sample };
 
 /**
  * Inline styles to write, by property name: camelCase (`backgroundColor`) or a CSS custom
@@ -50,7 +53,7 @@ export type Dispose = () => void;
  *   context.fillRect(x.value, y.value, 10, 10);
  * });
  */
-export function onFrame<S extends Sources>(sources: S, fn: (samples: Samples<S>) => void): Dispose {
+export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<S>) => void): Dispose {
   let live = true;
   const run = () => {
     const samples = {} as Samples<S>;
@@ -63,7 +66,8 @@ export function onFrame<S extends Sources>(sources: S, fn: (samples: Samples<S>)
     if (live) run();
     return false;
   };
-  const unwatch = Object.values(sources).map((source) => watch(source, (loop: Loop) => loop.start(job)));
+  const unwatch: (() => void)[] = [];
+  for (const key in sources) unwatch.push(watch(sources[key], (loop: Loop) => loop.start(job)));
   run();
   return () => {
     live = false;
@@ -88,7 +92,7 @@ export function onFrame<S extends Sources>(sources: S, fn: (samples: Samples<S>)
  *   '--speed': Math.abs(x.velocity),
  * }));
  */
-export function draw<S extends Sources>(element: Drawable, sources: S, fn: (samples: Samples<S>) => Style): Dispose {
+export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (samples: Samples<S>) => Style): Dispose {
   let last: Record<string, string> = {};
   // Custom properties keep their name; camelCase ones become CSS names (backgroundColor → background-color).
   const write = (name: string, value: string) =>
