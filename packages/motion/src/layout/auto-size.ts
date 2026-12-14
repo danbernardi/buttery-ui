@@ -8,8 +8,6 @@ export type AutoSizeAxis = 'height' | 'width' | 'both';
 export interface AutoSizeOptions<A extends AutoSizeAxis = 'height'> extends SpringOptions {
   /** Which sizes to follow: `'height'`, `'width'` or `'both'`. Defaults to `'height'`. */
   axis?: A;
-  /** The Springs' setting: a Preset name, `{ duration, bounce }` or raw physics. Defaults to `'smooth'`. */
-  setting?: SpringSetting;
   /** Whether to start expanded, at the element's size, or collapsed, at zero. Defaults to `true`. */
   expanded?: boolean;
 }
@@ -74,10 +72,8 @@ interface Observer {
   disconnect(): void;
 }
 
-type Dimension = 'height' | 'width';
-
 /** The element's layout size along `dimension`, in px: its border box, unaffected by transforms. */
-const measure = (element: AutoSizeElement, dimension: Dimension) =>
+const measure = (element: AutoSizeElement, dimension: keyof AutoSizeSprings<'both'>) =>
   dimension === 'height' ? element.offsetHeight : element.offsetWidth;
 
 /**
@@ -93,21 +89,24 @@ const measure = (element: AutoSizeElement, dimension: Dimension) =>
  * Call it only in a browser: it observes the element with a `ResizeObserver`.
  *
  * @param element - The element to measure and follow.
- * @param options - The axis to follow, whether to start expanded, and the Springs' setting and
- *   options (scheduler, rest thresholds, Reduced motion behavior).
+ * @param setting - How the Springs move: a Preset name, `{ duration, bounce }` or raw physics.
+ *   Defaults to `'smooth'`.
+ * @param options - The axis to follow, whether to start expanded, and the Springs' options
+ *   (scheduler, rest thresholds, Reduced motion behavior).
  * @returns The Springs, as `height`, `width` or both, with `expand`, `collapse` and `dispose`.
  *
  * @example
- * const size = autoSize(panel.firstElementChild as HTMLElement,{ setting: 'snappy' });
+ * const size = autoSize(panel.firstElementChild as HTMLElement, 'snappy');
  * draw(panel, { height: size.height }, ({ height }) => ({ height: `${height.value}px` }));
  * button.onclick = () => (size.expanded ? size.collapse() : size.expand());
  */
 export function autoSize<A extends AutoSizeAxis = 'height'>(
   element: AutoSizeElement,
-  { axis = 'height' as A, setting, expanded = true, ...options }: AutoSizeOptions<A> = {},
+  setting?: SpringSetting,
+  { axis = 'height' as A, expanded = true, ...options }: AutoSizeOptions<A> = {},
 ): AutoSize<A> {
-  const dimensions: Dimension[] = axis === 'both' ? ['height', 'width'] : [axis as Dimension];
-  const springs: Partial<Record<Dimension, Spring>> = {};
+  const dimensions: (keyof AutoSizeSprings<'both'>)[] = axis === 'both' ? ['height', 'width'] : [axis as keyof AutoSizeSprings<'both'>];
+  const springs: Partial<Record<keyof AutoSizeSprings<'both'>, Spring>> = {};
   for (const dimension of dimensions) {
     springs[dimension] = spring(expanded ? measure(element, dimension) : 0, setting, options);
   }
