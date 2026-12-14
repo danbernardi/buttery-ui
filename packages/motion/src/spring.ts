@@ -32,6 +32,13 @@ export interface Spring {
   /** Moves straight to `value` with zero velocity and no motion (a Jump), at Rest. */
   jump(value: number): void;
   /**
+   * Moves the position and the Target by `delta` together, keeping velocity exactly
+   * (a Shift): for a change of reference frame, such as a layout change, that must
+   * not show as motion. It is not an Interruption: a moving Spring keeps its course
+   * relative to the Target, and the pending `setTarget` promise stays pending.
+   */
+  shift(delta: number): void;
+  /**
    * Subscribes `listener` to `event`. Returns a function that unsubscribes it.
    *
    * @example
@@ -82,8 +89,9 @@ const REST_SPEED = 0.01;
  */
 export function spring(initial: number, setting: PhysicsSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
   const loop = loopFor(scheduler);
-  // The current curve: it left `from` at time `t0` with velocity `v0`, heading for `target`.
-  let from = initial;
+  // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
+  // displacement from the Target, so a Shift moves only `target` and leaves the curve untouched.
+  let d0 = 0;
   let target = initial;
   let v0 = 0;
   let t0 = 0;
@@ -104,7 +112,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
 
   const sample = (time: number): Motion => {
     if (!moving) return { value: target, velocity: 0 };
-    const { position, velocity } = solveSpring(setting, from - target, v0, Math.max(0, time - t0) / 1000);
+    const { position, velocity } = solveSpring(setting, d0, v0, Math.max(0, time - t0) / 1000);
     return { value: target + position, velocity };
   };
 
@@ -138,7 +146,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       const time = loop.time();
       const motion = sample(time);
       const previousTarget = target;
-      from = motion.value;
+      d0 = motion.value - next;
       v0 = velocity ?? motion.velocity;
       t0 = time;
       target = next;
@@ -149,7 +157,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       pending = resolve;
       if (moving) {
         emit('retarget', { previousTarget, target });
-      } else if (from !== target || v0 !== 0) {
+      } else if (d0 !== 0 || v0 !== 0) {
         moving = true;
         loop.start(step);
         emit('start', undefined);
@@ -162,13 +170,18 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
     jump(value) {
       const wasMoving = moving;
       const changed = wasMoving || value !== target;
-      from = target = value;
-      v0 = 0;
+      target = value;
+      d0 = v0 = 0;
       // At Rest from now on; the loop drops this spring on its next frame.
       moving = false;
       takePending()?.({ finished: false });
       if (changed) emit('change', { value, velocity: 0 });
       if (wasMoving) emit('rest', undefined);
+    },
+    shift(delta) {
+      target += delta;
+      // A moving Spring reports its new position on the next frame, as usual.
+      if (!moving && delta !== 0) emit('change', { value: target, velocity: 0 });
     },
     on(event, listener) {
       const set = (listeners[event] ??= new Set());

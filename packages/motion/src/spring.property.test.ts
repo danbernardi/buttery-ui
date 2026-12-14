@@ -62,3 +62,40 @@ describe('Retarget (property)', () => {
     );
   });
 });
+
+describe('Shift (property)', () => {
+  it('keeps velocity exactly and moves position and Target by the same amount, now and later', () => {
+    fc.assert(
+      fc.property(
+        setting,
+        position,
+        position,
+        fc.double({ min: 0, max: 1500, noNaN: true }),
+        fc.double({ min: -1000, max: 1000, noNaN: true }),
+        ({ stiffness, damping, mass }, initial, target, shiftAt, delta) => {
+          // Two identical Springs; one is Shifted, the other is its unshifted twin.
+          const scheduler = createTestScheduler();
+          const shifted = spring(initial, { stiffness, damping, mass }, { scheduler });
+          const twin = spring(initial, { stiffness, damping, mass }, { scheduler });
+          shifted.setTarget(target);
+          twin.setTarget(target);
+          scheduler.advance(shiftAt);
+
+          shifted.shift(delta);
+          const scale = Math.max(1, Math.abs(initial), Math.abs(target), Math.abs(delta));
+          const check = () => {
+            expect(shifted.velocity).toBe(twin.velocity);
+            expect(Math.abs(shifted.value - (twin.value + delta))).toBeLessThanOrEqual(1e-12 * scale);
+            expect(Math.abs(shifted.target - (twin.target + delta))).toBeLessThanOrEqual(1e-12 * scale);
+          };
+          check();
+          for (const ms of [1, 16, 100, 1000]) {
+            scheduler.advance(ms);
+            check();
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});

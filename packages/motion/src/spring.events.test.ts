@@ -160,6 +160,41 @@ describe('setTarget promise', () => {
   });
 });
 
+describe('shift', () => {
+  it('moves position and Target by the same amount mid-flight, keeping velocity and the promise', async () => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, wobbly, { scheduler });
+    const log = record(s);
+    const done = track(s.setTarget(10));
+    scheduler.advance(100);
+    const before = { value: s.value, velocity: s.velocity };
+
+    s.shift(-50);
+    expect(s.target).toBe(-40);
+    expect(s.value).toBeCloseTo(before.value - 50, 10);
+    expect(s.velocity).toBe(before.velocity);
+    expect(log.filter((e) => e !== 'change')).toEqual(['start']);
+
+    settle(scheduler);
+    await flush();
+    expect(s.value).toBe(-40);
+    expect(done.result).toEqual({ finished: true });
+  });
+
+  it('moves a Spring at Rest without starting it, firing change', () => {
+    const scheduler = createTestScheduler();
+    const s = spring(5, wobbly, { scheduler });
+    const changes: { value: number; velocity: number }[] = [];
+    s.on('change', (motion) => changes.push(motion));
+    s.on('start', () => changes.push({ value: NaN, velocity: NaN }));
+    s.shift(3);
+    expect(s.value).toBe(8);
+    expect(s.target).toBe(8);
+    expect(changes).toEqual([{ value: 8, velocity: 0 }]);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+});
+
 describe('start and rest events', () => {
   it('fire start when leaving Rest, change each frame, then rest in the frame it settles', () => {
     const scheduler = createTestScheduler();
