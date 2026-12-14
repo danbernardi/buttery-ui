@@ -158,6 +158,10 @@ export function draggable(
   g.on('release', ({ velocity }) => {
     if (held) for (const a of axes) a.settle(velocity[a.axis]);
   });
+  // A tap that caught it lets go with no throw.
+  g.on('tap', () => {
+    if (held) for (const a of axes) a.settle(0);
+  });
   // The browser took over, or the gesture went the other way: no throw, it settles as if let go still.
   g.on('cancel', () => {
     if (held) for (const a of axes) a.settle(0);

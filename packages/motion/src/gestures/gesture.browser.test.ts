@@ -30,7 +30,7 @@ function record(el: HTMLElement, options: Omit<GestureOptions, 'scheduler'> = {}
   const g = gesture(el, { ...options, scheduler });
   cleanups.push(g.dispose);
   const log: { type: keyof GestureEvents; payload: unknown }[] = [];
-  for (const type of ['press', 'catch', 'dragStart', 'drag', 'release', 'cancel'] as const) {
+  for (const type of ['press', 'catch', 'dragStart', 'drag', 'release', 'tap', 'cancel'] as const) {
     g.on(type, (payload) => log.push({ type, payload }));
   }
   return {
@@ -60,9 +60,9 @@ async function drag(scheduler: TestScheduler, points: [number, number][], { rele
 }
 
 describe('gesture', () => {
-  it('lets a tap below the threshold reach a button inside, as a press and a release', async () => {
+  it('lets a tap below the threshold reach a button inside, as a press and a tap', async () => {
     const { el, button } = surface();
-    const { scheduler, types } = record(el, { threshold: 5 });
+    const { scheduler, types, payloads } = record(el, { threshold: 5 });
     let clicks = 0;
     button.addEventListener('click', () => clicks++);
 
@@ -72,7 +72,8 @@ describe('gesture', () => {
     ]);
 
     expect(clicks).toBe(1);
-    expect(types()).toEqual(['press', 'release']);
+    expect(types()).toEqual(['press', 'tap']);
+    expect(payloads('tap')).toEqual([{ clientX: 152, clientY: 151, offset: { x: 2, y: 1 } }]);
   });
 
   it('turns movement past the threshold into a drag, and swallows the click that ends it', async () => {
@@ -129,7 +130,7 @@ describe('gesture', () => {
       { x: 8, y: 8 },
       { x: 40, y: -30 },
     ]);
-    expect(payloads('release')[0]).toMatchObject({ clientX: 190, clientY: 120, offset: { x: 40, y: -30 }, dragged: true });
+    expect(payloads('release')[0]).toMatchObject({ clientX: 190, clientY: 120, offset: { x: 40, y: -30 } });
   });
 
   it('keeps following a drag outside the element, by capturing the pointer once the drag begins', async () => {
@@ -176,7 +177,7 @@ describe('gesture', () => {
       [151, 150],
     ]);
 
-    expect(types()).toEqual(['press', 'release']);
+    expect(types()).toEqual(['press', 'tap']);
   });
 
   describe('release', () => {
@@ -330,7 +331,7 @@ describe('gesture', () => {
     scheduler.advance(16);
     await commands.pointerUp();
 
-    expect(types()).toEqual(['press', 'release']);
+    expect(types()).toEqual(['press', 'tap']);
   });
 
   it('still drags when the pointer is gone before it can be captured', async () => {
@@ -371,7 +372,7 @@ describe('gesture', () => {
     ]);
     await drag(scheduler, [[150, 150]]);
 
-    expect(types()).toEqual(['press', 'dragStart', 'drag', 'cancel', 'press', 'release']);
+    expect(types()).toEqual(['press', 'dragStart', 'drag', 'cancel', 'press', 'tap']);
     expect(clicks).toBe(1);
   });
 

@@ -59,8 +59,7 @@ export function FlingToDock({
       capture = null;
     });
     drag.on('catch', () => setStatus('Caught'));
-    drag.on('release', ({ dragged, velocity }) => {
-      if (!dragged) return;
+    drag.on('release', ({ velocity }) => {
       setDocked(null);
       setStatus('Coasting');
       capture = captureOnce(DOCKS, radius, pos.value);

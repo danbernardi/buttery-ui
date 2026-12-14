@@ -32,13 +32,8 @@ export interface GestureMove extends GesturePress {
   offset: Offset;
 }
 
-/** The payload of a gesture's `release` event: how the pointer let go. */
+/** The payload of a gesture's `release` event: how the pointer let go at the end of a drag. */
 export interface GestureRelease extends GestureMove {
-  /**
-   * `true` if the pointer moved past the threshold first (the Release of a drag); `false` for
-   * a tap, whose velocity is zero and whose Projection is its offset.
-   */
-  dragged: boolean;
   /**
    * The pointer's velocity at Release, in px per second, from its movement in the last few
    * frames only: a pointer held still before letting go reads zero.
@@ -64,8 +59,13 @@ export interface GestureEvents {
   dragStart: GestureMove;
   /** The pointer moved during a drag; fires right after `dragStart` too. */
   drag: GestureMove;
-  /** The pointer let go, after a drag or a tap. Carries velocity and Projection. */
+  /** The pointer let go at the end of a drag (a Release). Carries velocity and Projection. */
   release: GestureRelease;
+  /**
+   * The pointer let go without having moved past the threshold: a tap, not a drag, so there is
+   * no Release. The tap reaches the content inside the element as a click.
+   */
+  tap: GestureMove;
   /**
    * The gesture ended without a Release: the browser took the pointer over (for example to
    * scroll), or the pointer moved mostly along the other axis before a drag began, so the
@@ -144,10 +144,10 @@ export interface Gesture {
 /**
  * Listens for a pointer gesture on `element`, along x, y or both, telling taps from drags.
  *
- * A press that moves less than the threshold is a tap: it reaches links and buttons inside the
- * element as usual. Past the threshold it becomes a drag: the element captures the pointer
- * (only then, so taps still click the content), and the click that ends the drag is swallowed.
- * Native dragging of images and links inside is prevented. Along a single axis, a press that
+ * A press that moves less than the threshold is a tap (`tap`, not `release`): it reaches links
+ * and buttons inside the element as usual. Past the threshold it becomes a drag: the element
+ * captures the pointer (only then, so taps still click the content), and the click that ends
+ * the drag is swallowed. Native dragging of images and links inside is prevented. Along a single axis, a press that
  * moves mostly along the other axis is given up (`cancel`), leaving it to the browser, for
  * example to scroll.
  *
@@ -233,14 +233,15 @@ export function gesture(
     events.emit('drag', current);
   };
 
-  const end = (type: 'release' | 'cancel', current: GestureMove) => {
+  /** Ends the gesture: the pointer let go (`up`), or it was given up or taken over (`cancel`). */
+  const end = (type: 'up' | 'cancel', current: GestureMove) => {
     pointerId = undefined;
     swallowClick = dragged;
     if (type === 'cancel') return events.emit('cancel', current);
-    const velocity = dragged ? along(tracker.velocity(scheduler.now())) : { x: 0, y: 0 };
+    if (!dragged) return events.emit('tap', current);
+    const velocity = along(tracker.velocity(scheduler.now()));
     events.emit('release', {
       ...current,
-      dragged,
       velocity,
       projection: {
         x: projection(current.offset.x, velocity.x, deceleration),
@@ -250,7 +251,7 @@ export function gesture(
   };
 
   const onUp = (e: PointerInput) => {
-    if (e.pointerId === pointerId) end('release', move(e));
+    if (e.pointerId === pointerId) end('up', move(e));
   };
   const onCancel = (e: PointerInput) => {
     if (e.pointerId === pointerId) end('cancel', move(e));
