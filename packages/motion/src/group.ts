@@ -1,4 +1,4 @@
-import { spring, type PhysicsSetting, type Spring, type SpringOptions } from './spring.js';
+import { spring, type PhysicsSetting, type Spring, type SpringOptions, type SpringResult } from './spring.js';
 
 /** The events a {@link Group} emits; neither carries a payload. */
 export interface GroupEvents {
@@ -21,7 +21,7 @@ export interface Group<K extends string> {
   readonly velocity: Record<K, number>;
   /** Every member's Target, by key. */
   readonly target: Record<K, number>;
-  setTarget(targets: Partial<Record<K, number>>, options?: GroupSetTargetOptions<K>): void;
+  setTarget(targets: Partial<Record<K, number>>, options?: GroupSetTargetOptions<K>): Promise<SpringResult>;
   on<E extends keyof GroupEvents>(event: E, listener: (payload: GroupEvents[E]) => void): () => void;
 }
 
@@ -51,6 +51,11 @@ export function group<K extends string>(initial: Record<K, number>, setting: Phy
       if (!--moving) emit('rest');
     });
   }
+  const on: Group<K>['on'] = (event, listener) => {
+    const set = (listeners[event] ??= new Set());
+    set.add(listener);
+    return () => set.delete(listener);
+  };
   const read = (field: 'value' | 'velocity' | 'target') => {
     const out = {} as Record<K, number>;
     for (const key of keys) out[key] = springs[key][field];
@@ -68,16 +73,26 @@ export function group<K extends string>(initial: Record<K, number>, setting: Phy
     get target() {
       return read('target');
     },
-    setTarget(targets, { velocity = {} } = {}) {
-      for (const key of keys) {
-        const next = targets[key];
-        if (next !== undefined) springs[key].setTarget(next, { velocity: velocity[key] });
-      }
+    setTarget(targets, { velocity } = {}) {
+      const set = keys.filter((key) => targets[key] !== undefined);
+      const results = set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] }));
+      return new Promise((resolve) => {
+        // Once the Group is at Rest, the motion finished if every key set still has its Target.
+        const conclude = () => resolve({ finished: set.every((key) => springs[key].target === targets[key]) });
+        // One more than there are results, taken by the call below, so setting no key concludes too.
+        let left = results.length + 1;
+        const arrived = () => {
+          if (--left > 0) return;
+          if (!moving) return conclude();
+          const off = on('rest', () => {
+            off();
+            conclude();
+          });
+        };
+        for (const result of results) result.then(({ finished }) => (finished ? arrived() : resolve({ finished })));
+        arrived();
+      });
     },
-    on(event, listener) {
-      const set = (listeners[event] ??= new Set());
-      set.add(listener);
-      return () => set.delete(listener);
-    },
+    on,
   };
 }

@@ -63,6 +63,119 @@ describe('group.setTarget', () => {
   });
 });
 
+/** Tracks a promise's outcome without awaiting it, so frames can run in between. */
+function track<T>(promise: Promise<T>) {
+  const state: { result?: T; rejected: boolean } = { rejected: false };
+  promise.then(
+    (result) => (state.result = result),
+    () => (state.rejected = true),
+  );
+  return state;
+}
+
+/** Lets pending promise callbacks run. */
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe('group.setTarget promise', () => {
+  it('resolves { finished: true } once every member is at Rest, not before', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    g.springs.y.setSetting({ stiffness: 2000, damping: 90, mass: 1 });
+    let yRested = false;
+    g.springs.y.on('rest', () => (yRested = true));
+
+    const done = track(g.setTarget({ x: 100, y: 100 }));
+    while (!yRested) scheduler.frame();
+    await flush();
+    expect(done.result).toBeUndefined();
+
+    settle(scheduler);
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+    expect(done.rejected).toBe(false);
+  });
+
+  it('waits for members it did not set that are still moving', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    g.springs.y.setTarget(1000);
+
+    const done = track(g.setTarget({ x: 1 }));
+    scheduler.advance(400);
+    await flush();
+    expect(done.result).toBeUndefined();
+
+    settle(scheduler);
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: false } as soon as a member it set is interrupted', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    const done = track(g.setTarget({ x: 100, y: 100 }));
+    scheduler.advance(100);
+
+    g.springs.y.setTarget(-50);
+    await flush();
+    expect(done.result).toEqual({ finished: false });
+  });
+
+  it('resolves { finished: false } when a later Group call retargets one of its keys', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    const first = track(g.setTarget({ x: 100, y: 100 }));
+    scheduler.advance(100);
+
+    const second = track(g.setTarget({ y: 0 }));
+    await flush();
+    expect(first.result).toEqual({ finished: false });
+
+    settle(scheduler);
+    await flush();
+    expect(second.result).toEqual({ finished: true });
+  });
+
+  it('is not interrupted by setting keys it did not set', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    const done = track(g.setTarget({ x: 100 }));
+    scheduler.advance(100);
+    g.setTarget({ y: 50 });
+    g.springs.y.jump(20);
+
+    settle(scheduler);
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: false } if a member it set moves away after arriving, before the Group rests', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    g.springs.x.setSetting({ stiffness: 2000, damping: 90, mass: 1 });
+    let xRested = false;
+    g.springs.x.on('rest', () => (xRested = true));
+
+    const done = track(g.setTarget({ x: 100, y: 100 }));
+    while (!xRested) scheduler.frame();
+    await flush();
+    g.springs.x.jump(0);
+
+    settle(scheduler);
+    await flush();
+    expect(done.result).toEqual({ finished: false });
+  });
+
+  it('resolves { finished: true } at once when there is nowhere to move', async () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 5, y: 0 }, wobbly, { scheduler });
+    const done = track(g.setTarget({ x: 5 }));
+    await flush();
+    expect(done.result).toEqual({ finished: true });
+    expect(track(g.setTarget({})).rejected).toBe(false);
+  });
+});
+
 /** Runs frames until nothing is animating. */
 function settle(scheduler: ReturnType<typeof createTestScheduler>) {
   for (let i = 0; i < 10_000 && scheduler.pendingFrames > 0; i++) scheduler.frame();
