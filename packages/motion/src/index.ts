@@ -5,5 +5,5 @@
  */
 export { spring } from './spring.js';
 export type { PhysicsSetting, SetTargetOptions, Spring, SpringOptions } from './spring.js';
-export { animationFrameScheduler, createTestScheduler } from './scheduler.js';
-export type { Scheduler, TestScheduler, TestSchedulerOptions } from './scheduler.js';
+export { animationFrameScheduler, createTestScheduler, timeControl } from './scheduler.js';
+export type { Scheduler, TestScheduler, TestSchedulerOptions, TimeControl } from './scheduler.js';

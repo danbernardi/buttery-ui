@@ -85,6 +85,30 @@ export function createTestScheduler({ frameDuration = 1000 / 60, startTime = 0 }
   };
 }
 
+/**
+ * Control over the engine time of one scheduler, shared by every Spring that runs on it.
+ * Get it with {@link timeControl}.
+ */
+export interface TimeControl {
+  /**
+   * The Time scale: how fast engine time passes relative to real time. 1 is real time,
+   * 0.25 is four times slower, 2 is twice as fast. Changing it mid-flight causes no jump.
+   */
+  timeScale: number;
+}
+
+/**
+ * Returns the {@link TimeControl} of `scheduler`: one per scheduler, controlling engine time
+ * for every Spring on it, to slow motion down, pause it or step through it.
+ *
+ * @param scheduler - The scheduler whose time to control. Defaults to {@link animationFrameScheduler}.
+ * @example
+ * timeControl().timeScale = 0.25; // every Spring now moves four times slower
+ */
+export function timeControl(scheduler: Scheduler = animationFrameScheduler): TimeControl {
+  return loopFor(scheduler);
+}
+
 /** Something the loop advances once per frame. Returns false once it no longer needs frames. */
 export type Job = (time: number) => boolean;
 
@@ -96,28 +120,42 @@ export interface Loop {
   start(job: Job): void;
 }
 
-const loops = /* @__PURE__ */ new WeakMap<Scheduler, Loop>();
+const loops = /* @__PURE__ */ new WeakMap<Scheduler, Loop & TimeControl>();
 
 /** Returns the one shared loop of `scheduler`, creating it on first use. */
-export function loopFor(scheduler: Scheduler): Loop {
+export function loopFor(scheduler: Scheduler): Loop & TimeControl {
   let loop = loops.get(scheduler);
   if (!loop) loops.set(scheduler, (loop = createLoop(scheduler)));
   return loop;
 }
 
-function createLoop(scheduler: Scheduler): Loop {
+function createLoop(scheduler: Scheduler): Loop & TimeControl {
   const jobs = new Set<Job>();
-  let frameTime = -Infinity;
+  // Engine time, which every reading uses: clock time passed, times the Time scale, added up
+  // reading by reading. Adding it up (rather than scaling the clock) keeps it continuous when
+  // the Time scale changes mid-flight, so no Spring jumps.
+  let frameTime = 0;
+  // The latest clock time seen; undefined before the first reading.
+  let clock: number | undefined;
+  let scale = 1;
   let requested = false;
+
+  const sync = (time: number) => {
+    // A frame's timestamp (its vsync) can be earlier than a clock reading taken by an input
+    // handler just before it, when that handler started motion from Rest. Ignoring the earlier
+    // time keeps loop time from running backwards; it loses no motion, because a Spring's curve
+    // starts at the time its Target was set, so a frame stamped before that moment rightly draws
+    // the start position, and the next frame advances by the full time since the Target was set.
+    clock ??= time;
+    if (time > clock) {
+      frameTime += (time - clock) * scale;
+      clock = time;
+    }
+  };
 
   const tick = (time: number) => {
     requested = false;
-    // A frame's timestamp (its vsync) can be earlier than a clock reading taken by an input
-    // handler just before it, when that handler started motion from Rest. Clamping keeps loop
-    // time from running backwards; it loses no motion, because a Spring's curve starts at the
-    // time its Target was set, so a frame stamped before that moment rightly draws the start
-    // position, and the next frame advances by the full time since the Target was set.
-    frameTime = Math.max(frameTime, time);
+    sync(time);
     for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
     if (jobs.size) request();
   };
@@ -129,18 +167,26 @@ function createLoop(scheduler: Scheduler): Loop {
     }
   };
 
+  const time = () => {
+    // While idle, time is read from the clock; while running, it stays at the last frame's
+    // time, so every reading between two frames agrees with what was last drawn. A Target set
+    // between frames (e.g. from an input handler) therefore starts from the last frame drawn,
+    // and the next frame advances it by the whole frame interval: no frame of motion is lost.
+    if (!jobs.size) sync(scheduler.now());
+    return frameTime;
+  };
+
   return {
-    time() {
-      // While idle, time is read from the clock; while running, it stays at the last frame's
-      // time, so every reading between two frames agrees with what was last drawn. A Target set
-      // between frames (e.g. from an input handler) therefore starts from the last frame drawn,
-      // and the next frame advances it by the whole frame interval: no frame of motion is lost.
-      if (!jobs.size) frameTime = Math.max(frameTime, scheduler.now());
-      return frameTime;
-    },
+    time,
     start(job) {
       jobs.add(job);
       request();
+    },
+    get timeScale() {
+      return scale;
+    },
+    set timeScale(next) {
+      scale = next;
     },
   };
 }
