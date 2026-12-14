@@ -171,22 +171,23 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     }
   };
 
-  const tick = (time: number) => {
-    // A frame requested before a pause still arrives; it runs nothing and asks for no more.
-    if (paused) {
-      requested = false;
-      return;
-    }
-    sync(time);
-    run();
+  // Runs every job once at engine time; a job started meanwhile (a draw told by a Spring that
+  // it moved) runs in this same pass.
+  const run = () => {
+    for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
   };
 
-  const run = () => {
-    // A job started during the frame (a draw told by a Spring that it moved) runs in this same
-    // frame, so only what is left afterwards asks for the next one, even if a job throws.
+  const tick = (time: number) => {
     try {
-      for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
+      // A frame requested before a pause still arrives; it runs nothing and asks for no more.
+      if (!paused) {
+        sync(time);
+        run();
+      }
     } finally {
+      // Only the frame clears `requested`, so at most one frame is ever pending: a step in
+      // between does not ask for another. Only what is left asks for the next one, even if a
+      // job throws.
       requested = false;
       if (jobs.size) request();
     }

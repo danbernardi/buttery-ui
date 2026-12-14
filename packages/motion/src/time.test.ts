@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestScheduler, spring, timeControl, type PhysicsSetting } from './index.js';
+import { createTestScheduler, draw, spring, timeControl, type PhysicsSetting } from './index.js';
 
 const wobbly: PhysicsSetting = { stiffness: 300, damping: 14 };
 
@@ -209,5 +209,28 @@ describe('step', () => {
     expect(changes).toEqual([s.value]);
     time.step(10_000);
     await expect(done).resolves.toEqual({ finished: true });
+  });
+
+  it('runs each frame once after stepping and resuming mid-flight', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(100);
+    scheduler.frame();
+    // A frame is already on its way when the engine is stepped and resumed.
+    time.step();
+    time.resume();
+    let changes = 0;
+    s.on('change', () => changes++);
+    const writes: string[] = [];
+    draw({ style: { setProperty: (_name, value) => writes.push(value) } }, { s }, ({ s }) => ({ left: s.value }));
+    writes.length = 0;
+
+    for (let i = 1; i <= 3; i++) {
+      scheduler.frame();
+      expect(changes).toBe(i);
+      expect(writes).toHaveLength(i);
+      expect(scheduler.pendingFrames).toBe(1);
+    }
   });
 });
