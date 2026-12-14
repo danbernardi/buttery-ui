@@ -1,4 +1,5 @@
 /** The layout of the fling-to-dock demo, shared by the component and its stories. */
+import { describeSetting, type DurationSetting, type SpringSetting } from '@buttery-ui/motion';
 import type { Point } from './point';
 
 /** Size of the stage the puck is thrown across, in px. */
@@ -57,4 +58,37 @@ export function captureOnce(docks: readonly Point[], radius: number, from: Point
     if (nearest !== undefined) captured = true;
     return nearest;
   };
+}
+
+/** The longest a capture takes, in seconds: for a puck that has all but stopped by the time it is captured. */
+export const CAPTURE_SLOWEST = 1.2;
+
+/**
+ * The setting of the spring that pulls a captured puck into its dock, matched to how fast the
+ * puck arrived, so the pull carries on the throw rather than taking over from it. A spring's pull
+ * grows with distance, not with how fast the puck arrives: one stiff enough for a hard throw
+ * yanks a slow drift forward many times faster than it was moving. So the duration is the one
+ * whose top speed over `distance` px is about `speed` px/s: a slow drift is drawn in gently, and
+ * a hard throw snaps in. It is never faster than `fastest`, whose bounce it keeps, and never
+ * slower than {@link CAPTURE_SLOWEST}.
+ *
+ * Without bounce, a spring that sets out from rest `distance` px away peaks at `distance × ω / e`,
+ * where ω = 2π / duration; setting that equal to `speed` gives the duration below. Arriving with
+ * that speed already, it peaks about 13% above it.
+ */
+export function captureSetting({
+  distance,
+  speed,
+  fastest,
+}: {
+  /** How far the puck is from the dock when it is captured, in px. */
+  distance: number;
+  /** How fast it is moving then, in px per second. */
+  speed: number;
+  /** The setting for the hardest throws: the fastest the pull may be. */
+  fastest: SpringSetting;
+}): Required<DurationSetting> {
+  const { duration: shortest, bounce } = describeSetting(fastest);
+  const matched = speed > 0 ? (2 * Math.PI * distance) / (Math.E * speed) : CAPTURE_SLOWEST;
+  return { duration: Math.min(CAPTURE_SLOWEST, Math.max(shortest, matched)), bounce };
 }

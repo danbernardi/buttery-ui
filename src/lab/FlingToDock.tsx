@@ -10,11 +10,16 @@ import {
   START,
   WIDTH,
   captureOnce,
+  captureSetting,
 } from './flingToDockLayout';
 import { translate } from './point';
 
 export interface FlingToDockProps {
-  /** How the puck curves into a dock once captured: a Preset name, `{ duration, bounce }` or raw physics. */
+  /**
+   * How the puck springs back at the edges, and the fastest it is pulled into a dock, for the
+   * hardest throws (a slower throw is drawn in more gently): a Preset name, `{ duration, bounce }`
+   * or raw physics.
+   */
   setting?: SpringSetting;
   /** How slippery the stage is: how far a throw Coasts. */
   deceleration?: Deceleration;
@@ -27,7 +32,8 @@ export interface FlingToDockProps {
 /**
  * Fling to dock: drag the puck and throw it. It Coasts on its Release velocity, and when it
  * passes within the capture radius of a dock it is captured: it Retargets to that dock and
- * curves into it, keeping its position and velocity, so it never jumps. A throw that passes no
+ * curves into it, keeping its position and velocity, so it never jumps. The pull is matched to
+ * how fast the puck arrived, so a slow drift is drawn in gently and a hard throw snaps in. A throw that passes no
  * dock Coasts to a stop, and springs back at the edges. A dock captures once per throw, so the
  * puck can't flip between docks. Press it while it moves and it stops under the pointer.
  *
@@ -58,6 +64,8 @@ export function FlingToDock({
 
     drag.on('press', () => {
       capture = null;
+      // Undo the last capture's setting, so the next throw springs back at the edges with `setting`.
+      pos.setSetting(setting);
     });
     drag.on('catch', () => setStatus('Caught'));
     drag.on('release', () => {
@@ -80,7 +88,15 @@ export function FlingToDock({
       capture = null;
       const dock = DOCKS[i];
       setStatus(`Captured by ${dock.name}`);
-      // A Retarget: from where it is, at the speed it goes, so it curves in instead of jumping.
+      // A pull matched to how fast the puck arrived, then a Retarget: from where it is, at the
+      // speed it goes, so it curves in instead of jumping, or lurching forward.
+      pos.setSetting(
+        captureSetting({
+          distance: Math.hypot(dock.x - x.value, dock.y - y.value),
+          speed: Math.hypot(x.velocity, y.velocity),
+          fastest: setting,
+        }),
+      );
       void pos.setTarget({ x: dock.x, y: dock.y }).then(({ finished }) => {
         if (!finished) return;
         setDocked(i);

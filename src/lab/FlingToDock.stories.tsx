@@ -21,7 +21,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const [top] = DOCKS;
+const [top, right] = DOCKS;
 
 /** The puck's speed, in px per second, between each pair of frames of `samples`. */
 const speeds = (samples: Sample[]) =>
@@ -71,6 +71,45 @@ export const Capture: Story = {
     const speed = speeds(samples);
     const thrown = Math.max(...speed.slice(0, 3));
     for (const s of speed) await expect(s).toBeLessThanOrEqual(thrown * 1.2);
+  },
+};
+
+/**
+ * Drag the puck to just outside the right dock's reach, hold it still, and nudge it toward the
+ * dock: it drifts in slowly, and the dock draws it in at about the speed it arrived with, rather
+ * than yanking it forward the way a spring stiff enough for a hard throw would.
+ */
+export const SlowDrift: Story = {
+  play: async ({ canvas, userEvent }) => {
+    const puck = canvas.getByRole('img', { name: 'Puck' });
+    const start = from(puck);
+    // Where the puck is held: 70 px left of the dock, outside its reach.
+    const held = right.x - CAPTURE_RADIUS - 14 - START.x;
+    await userEvent.pointer({ keys: '[MouseLeft>]', target: puck, coords: start });
+    for (let n = 1; n <= 8; n++) {
+      await frame();
+      await userEvent.pointer({ target: puck, coords: { ...start, clientX: start.clientX + (held * n) / 8 } });
+    }
+    // Still for longer than the velocity tracker looks back, so only the nudge counts.
+    for (let i = 0; i < 10; i++) await frame();
+    for (let n = 1; n <= 4; n++) {
+      await frame();
+      await userEvent.pointer({ target: puck, coords: { ...start, clientX: start.clientX + held + n } });
+    }
+    await userEvent.pointer({ keys: '[/MouseLeft]', target: puck, coords: { ...start, clientX: start.clientX + held + 4 } });
+
+    const samples = await path(puck);
+    await expect(restOf(samples)).toEqual({ x: right.x, y: right.y });
+    await expect(canvas.getByRole('status')).toHaveTextContent('Docked in Right');
+    const speed = speeds(samples);
+    const captured = samples.findIndex((p) => Math.hypot(p.x - right.x, p.y - right.y) <= CAPTURE_RADIUS);
+    // The speed it drifted in at: its average over the frames before it came within reach,
+    // leaving out the first, whose position is read a frame before its time.
+    const before = samples[Math.max(1, captured - 4)];
+    const at = samples[captured];
+    const arrived = (1000 * Math.hypot(at.x - before.x, at.y - before.y)) / (at.time - before.time);
+    await expect(arrived).toBeLessThan(200);
+    for (const s of speed.slice(captured)) await expect(s).toBeLessThanOrEqual(arrived * 1.5 + 20);
   },
 };
 
