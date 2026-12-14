@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { animationFrameScheduler, draw, onFrame, spring, type PhysicsSetting, type Spring } from '@buttery-ui/motion';
+import {
+  animationFrameScheduler,
+  draw,
+  onFrame,
+  spring,
+  timeControl,
+  type PhysicsSetting,
+  type Scheduler,
+  type Spring,
+  type TimeControl,
+} from '@buttery-ui/motion';
 import { CENTER, HEIGHT, WIDTH, retargetPair, translate, type Point, type Random } from './interruptPlaygroundLayout';
 
 const TRAIL_MS = 1200;
+/** The Time scale of the "Slow motion" toggle. */
+const SLOW_MOTION = 0.25;
 /** Several visible wobbles, so the momentum carried through a Retarget is easy to see. */
 const WOBBLY: PhysicsSetting = { stiffness: 300, damping: 14 };
 
@@ -36,6 +48,9 @@ export interface InterruptPlaygroundProps {
  * reach the screen through `draw` (the dot) and `onFrame` (its trail), which
  * write at most once per frame. Nothing runs, and nothing re-renders, while the
  * dot is at Rest.
+ *
+ * Playback controls slow engine time down (a Time scale of 0.25), pause it, and
+ * step it one frame at a time, through the scheduler's `timeControl`.
  */
 export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, random = Math.random }: InterruptPlaygroundProps) {
   const dotRef = useRef<HTMLDivElement>(null);
@@ -44,6 +59,10 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
   /** Positions drawn recently, for the trail. */
   const trail = useRef<(Point & { t: number })[]>([]);
   const [axes, setAxes] = useState<Axes | null>(null);
+  const [slowMotion, setSlowMotion] = useState(false);
+  const [paused, setPaused] = useState(false);
+  /** Engine time of the playground's scheduler: slow motion, pause and step. */
+  const time = useRef<TimeControl>(undefined);
   /** The pending second Target of "Retarget at …ms", cancelled by any other input. */
   const pendingRetarget = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -52,20 +71,24 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
   useEffect(() => {
     const dot = dotRef.current;
     if (!dot) return;
+    // The playground's own scheduler (on the browser's frames), so its playback controls
+    // slow down, pause and step only this playground's Springs.
+    const scheduler: Scheduler = { now: animationFrameScheduler.now, requestFrame: animationFrameScheduler.requestFrame };
     const axes: Axes = {
-      x: spring(CENTER.x, setting),
-      y: spring(CENTER.y, setting),
+      x: spring(CENTER.x, setting, { scheduler }),
+      y: spring(CENTER.y, setting, { scheduler }),
     };
     // Both Springs move the dot, but it is written once per frame, and only when its transform changed.
     const stopDot = draw(dot, axes, ({ x, y }) => ({ transform: translate({ x: x.value, y: y.value }) }));
     // The trail is an SVG attribute, which style can't reach: the raw per-frame callback draws it.
     const stopTrail = onFrame(axes, ({ x, y }) => {
-      const time = animationFrameScheduler.now();
+      const now = animationFrameScheduler.now();
       const points = trail.current;
-      points.push({ t: time, x: x.value, y: y.value });
-      while (points.length && points[0].t < time - TRAIL_MS) points.shift();
+      points.push({ t: now, x: x.value, y: y.value });
+      while (points.length && points[0].t < now - TRAIL_MS) points.shift();
       trailRef.current?.setAttribute('points', points.map((p) => `${p.x},${p.y}`).join(' '));
     });
+    time.current = timeControl(scheduler);
     setAxes(axes);
     return () => {
       stopDot();
@@ -75,6 +98,21 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
       axes.y.jump(axes.y.target);
     };
   }, [setting]);
+
+  // Applies the playback controls, also to new Springs when the setting changes.
+  useEffect(() => {
+    if (!axes || !time.current) return;
+    time.current.timeScale = slowMotion ? SLOW_MOTION : 1;
+    if (paused) time.current.pause();
+    else time.current.resume();
+  }, [axes, slowMotion, paused]);
+
+  const step = () => {
+    if (!axes || !time.current) return;
+    setPaused(true);
+    // A step runs its frame right away, draw's writes included.
+    time.current.step();
+  };
 
   const sendTo = ({ x, y }: Point) => {
     if (!axes) return;
@@ -109,6 +147,8 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
     axes.y.jump(CENTER.y);
     trail.current = [];
     if (targetRef.current) targetRef.current.style.opacity = '0';
+    // While paused no frame comes, so a step of no time draws the Jump now.
+    if (time.current?.paused) time.current.step(0);
   };
 
   return (
@@ -161,11 +201,37 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, ran
           style={{ transform: translate(CENTER) }}
         />
       </div>
-      <p className="mt-2 text-xs text-neutral-500">
-        <code>
-          k{setting.stiffness} · c{setting.damping} · m{setting.mass ?? 1}
-        </code>
-      </p>
+      <div className="mt-2 flex items-center justify-between gap-4">
+        <p className="text-xs text-neutral-500">
+          <code>
+            k{setting.stiffness} · c{setting.damping} · m{setting.mass ?? 1}
+          </code>
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            aria-pressed={slowMotion}
+            onClick={() => setSlowMotion(!slowMotion)}
+            className="cursor-pointer rounded-full bg-neutral-200 px-3 py-1 text-xs font-medium text-neutral-900 active:scale-95 aria-pressed:bg-amber-400"
+          >
+            Slow motion ({SLOW_MOTION}×)
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaused(!paused)}
+            className="cursor-pointer rounded-full bg-neutral-200 px-3 py-1 text-xs font-medium text-neutral-900 active:scale-95"
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+          <button
+            type="button"
+            onClick={step}
+            className="cursor-pointer rounded-full bg-neutral-200 px-3 py-1 text-xs font-medium text-neutral-900 active:scale-95"
+          >
+            Step
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

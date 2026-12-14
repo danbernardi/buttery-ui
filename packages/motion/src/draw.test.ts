@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference lib="dom" />
 import { describe, expect, it, vi } from 'vitest';
-import { createTestScheduler, draw, onFrame, spring, type PhysicsSetting } from './index.js';
+import { createTestScheduler, draw, onFrame, spring, timeControl, type PhysicsSetting } from './index.js';
 
 const setting: PhysicsSetting = { stiffness: 300, damping: 20 };
 
@@ -164,6 +164,25 @@ describe('draw', () => {
     scheduler.frame();
     expect(a.style.opacity).toBe('0');
     expect(b.style.opacity).toBe('1');
+  });
+
+  it('writes in each frame a paused engine is stepped through, and not before', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    draw(el, { x }, ({ x }) => ({ opacity: x.value }));
+    x.setTarget(1);
+    time.pause();
+    scheduler.advance(500);
+    expect(el.style.opacity).toBe('0');
+    time.step();
+    const stepped = Number(el.style.opacity);
+    expect(stepped).toBeGreaterThan(0);
+    // A Jump while paused is drawn by a step of no time.
+    x.jump(0.25);
+    time.step(0);
+    expect(el.style.opacity).toBe('0.25');
   });
 });
 

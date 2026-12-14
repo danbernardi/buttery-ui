@@ -1,13 +1,6 @@
 import type { Loop } from './scheduler.js';
 import { watch, type Source } from './source.js';
-
-/** The value and velocity of one source, as of the frame being drawn. */
-export interface Sample {
-  /** The source's value. */
-  value: number;
-  /** The source's velocity, in units per second. */
-  velocity: number;
-}
+import type { Motion } from './spring.js';
 
 /**
  * Named sources to draw from, such as `{ x, y }`: an object (or interface) whose every property
@@ -15,8 +8,11 @@ export interface Sample {
  */
 export type Sources<S> = { [K in keyof S]: Source };
 
-/** The {@link Sample} of every source, under the same names as the sources. */
-export type Samples<S extends Sources<S>> = { [K in keyof S]: Sample };
+/**
+ * The value and velocity ({@link Motion}) of every source as of the frame being drawn, under
+ * the same names as the sources.
+ */
+export type Samples<S extends Sources<S>> = { [K in keyof S]: Motion };
 
 /**
  * Inline styles to write, by property name: camelCase (`backgroundColor`) or a CSS custom
@@ -83,7 +79,7 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
  *
  * @param element - The element to write to.
  * @param sources - The Springs (later also Derived values) to draw from, by name.
- * @param fn - Returns the element's styles from each source's {@link Sample}.
+ * @param fn - Returns the element's styles from each source's {@link Motion}.
  * @returns A function that stops drawing and releases every subscription.
  *
  * @example
