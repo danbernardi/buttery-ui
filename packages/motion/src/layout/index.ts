@@ -1,0 +1,7 @@
+/**
+ * @buttery-ui/motion/layout: Springs that follow an element's layout.
+ *
+ * This entry has no import side effects and touches no browser globals.
+ */
+export { autoSize } from './auto-size.js';
+export type { AutoSize, AutoSizeAxis, AutoSizeElement, AutoSizeOptions, AutoSizeSprings } from './auto-size.js';

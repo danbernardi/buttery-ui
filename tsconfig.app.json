@@ -17,7 +17,8 @@
     /* The motion package from source, through its public entries only (see vite.config.ts) */
     "paths": {
       "@buttery-ui/motion": ["./packages/motion/src/index.ts"],
-      "@buttery-ui/motion/gestures": ["./packages/motion/src/gestures/index.ts"]
+      "@buttery-ui/motion/gestures": ["./packages/motion/src/gestures/index.ts"],
+      "@buttery-ui/motion/layout": ["./packages/motion/src/layout/index.ts"]
     },
 
     /* Linting */
