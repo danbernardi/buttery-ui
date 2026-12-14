@@ -74,7 +74,9 @@ describe('changing the setting mid-flight (property)', () => {
         fc.double({ min: 0, max: 1500, noNaN: true }),
         (first, second, initial, target, changeAt) => {
           const scheduler = createTestScheduler();
-          const s = spring(initial, first, { scheduler });
+          // A setting change is not a new move: the Spring keeps the Rest thresholds of its move.
+          // Both Springs here get the same ones, so they come to Rest under the same rule.
+          const s = spring(initial, first, { scheduler, restDistance: REST_DELTA });
           s.setTarget(target);
           scheduler.advance(changeAt);
 
@@ -88,11 +90,12 @@ describe('changing the setting mid-flight (property)', () => {
 
           // It continues exactly as a Spring with the new setting, handed the same state, would.
           const reference = createTestScheduler();
-          const r = spring(after.value, second, { scheduler: reference });
+          const r = spring(after.value, second, { scheduler: reference, restDistance: REST_DELTA });
           r.setTarget(target, { velocity: after.velocity });
           scheduler.advance(50);
           reference.advance(50);
-          // (Unless one of them settled onto its Target in that frame and the other did not yet.)
+          // (Unless one of them settled onto its Target in that frame and the other did not yet,
+          // their curves differing by rounding right at the threshold.)
           const settled = (s.velocity === 0) !== (r.velocity === 0);
           expect(Math.abs(s.value - r.value)).toBeLessThanOrEqual(settled ? REST_DELTA : 1e-9 * scale);
         },
