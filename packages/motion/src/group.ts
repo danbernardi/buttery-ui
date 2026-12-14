@@ -130,18 +130,19 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
       return new Promise((resolve) => {
         // Once the Group is at Rest, the motion finished if every key set still has its Target.
         const conclude = () => resolve({ finished: set.every((key) => springs[key].target === targets[key]) });
-        // One more than there are results, taken by the call below, so setting no key concludes too.
-        let left = results.length + 1;
-        const arrived = () => {
-          if (--left > 0) return;
+        // How many members have yet to finish: one more than there are results, taken by the call
+        // below, so setting no key concludes too.
+        let unfinished = results.length + 1;
+        const memberFinished = () => {
+          if (--unfinished > 0) return;
           if (!moving) return conclude();
           const off = on('rest', () => {
             off();
             conclude();
           });
         };
-        for (const result of results) result.then(({ finished }) => (finished ? arrived() : resolve({ finished })));
-        arrived();
+        for (const result of results) result.then(({ finished }) => (finished ? memberFinished() : resolve({ finished })));
+        memberFinished();
       });
     },
     setSetting(next) {

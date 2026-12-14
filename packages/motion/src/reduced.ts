@@ -30,7 +30,7 @@ export type ReducedMotionBehavior = 'snappy' | 'instant' | 'keep';
 
 let setting: ReducedMotionSetting = 'system';
 // The OS preference, looked up the first time it is needed, never at import.
-let os: MotionPreference | undefined;
+let systemPreference: MotionPreference | undefined;
 
 /**
  * Sets Reduced motion for the whole engine: follow the OS (the default), force it on or off,
@@ -64,8 +64,8 @@ export function isReducedMotion(): boolean {
   if (setting !== 'system') return setting.matches;
   // The core compiles without the DOM lib, and matchMedia is missing outside a browser
   // (server rendering, tests): then there is no preference, so motion is not reduced.
-  os ??= (globalThis as { matchMedia?: (query: string) => MotionPreference }).matchMedia?.(
+  systemPreference ??= (globalThis as { matchMedia?: (query: string) => MotionPreference }).matchMedia?.(
     '(prefers-reduced-motion: reduce)',
   ) ?? { matches: false };
-  return os.matches;
+  return systemPreference.matches;
 }

@@ -49,10 +49,10 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
   // Whether Reduced motion was in effect when `value` was computed.
   let reduced: boolean | undefined;
   let loop: Loop | undefined;
-  // When `value` was computed, and the value and time of the frame computed before that one.
-  let at: number | undefined;
-  let before = 0;
-  let beforeAt: number | undefined;
+  // The frame time `value` was computed at, and the value and frame time computed before that.
+  let computedAt: number | undefined;
+  let previousValue = 0;
+  let previousAt: number | undefined;
 
   const read = () => {
     // Also recomputed when Reduced motion turned on or off, so an `fn` that checks it (as every
@@ -61,16 +61,16 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
     stale = false;
     reduced = isReducedMotion();
     const time = loop?.time();
-    if (time !== at) {
-      before = value;
-      beforeAt = at;
-      at = time;
+    if (time !== computedAt) {
+      previousValue = value;
+      previousAt = computedAt;
+      computedAt = time;
     }
     const samples = sample(sources);
     let still = true;
     for (const key in samples) if (samples[key].velocity !== 0) still = false;
     value = fn(samples);
-    velocity = still || beforeAt === undefined ? 0 : ((value - before) / (time! - beforeAt)) * 1000;
+    velocity = still || previousAt === undefined ? 0 : ((value - previousValue) / (time! - previousAt)) * 1000;
   };
 
   // Watching starts now; `self` is only told on later frames, once it exists.
