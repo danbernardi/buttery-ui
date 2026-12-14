@@ -1,3 +1,4 @@
+import { listeners } from './listeners.js';
 import type { SpringSetting } from './settings.js';
 import { spring, type Spring, type SpringOptions, type SpringResult } from './spring.js';
 
@@ -94,24 +95,18 @@ export interface Group<K extends string> {
 export function group<K extends string>(initial: Record<K, number>, setting?: SpringSetting, options?: GroupOptions): Group<K> {
   const keys = Object.keys(initial) as K[];
   const springs = {} as Record<K, Spring>;
-  const listeners: { [E in keyof GroupEvents]?: Set<(payload: undefined) => void> } = {};
-  const emit = (event: keyof GroupEvents) => listeners[event]?.forEach((listener) => listener(undefined));
+  const { on, emit } = listeners<GroupEvents>();
   // How many members are moving; the Group is at Rest when none is. Members start at Rest.
   let moving = 0;
   for (const key of keys) {
     const member = (springs[key] = spring(initial[key], setting, options));
     member.on('start', () => {
-      if (!moving++) emit('start');
+      if (!moving++) emit('start', undefined);
     });
     member.on('rest', () => {
-      if (!--moving) emit('rest');
+      if (!--moving) emit('rest', undefined);
     });
   }
-  const on: Group<K>['on'] = (event, listener) => {
-    const set = (listeners[event] ??= new Set());
-    set.add(listener);
-    return () => set.delete(listener);
-  };
   const read = (field: 'value' | 'velocity' | 'target') => {
     const out = {} as Record<K, number>;
     for (const key of keys) out[key] = springs[key][field];

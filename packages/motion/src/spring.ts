@@ -1,3 +1,4 @@
+import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
@@ -194,11 +195,11 @@ export function spring(
     return resolve;
   };
 
-  const listeners: { [E in keyof SpringEvents]?: Set<(payload: never) => void> } = {};
+  const events = listeners<SpringEvents>();
   const emit = <E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) => {
     // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
     if (event === 'change') moved(self, loop);
-    listeners[event]?.forEach((listener) => (listener as (payload: SpringEvents[E]) => void)(payload));
+    events.emit(event, payload);
   };
 
   const sample = (time: number): Motion => {
@@ -294,11 +295,7 @@ export function spring(
       // A moving Spring reports its new position on the next frame, as usual.
       if (!moving && delta !== 0) emit('change', { value: target, velocity: 0 });
     },
-    on(event, listener) {
-      const set = (listeners[event] ??= new Set());
-      set.add(listener);
-      return () => set.delete(listener);
-    },
+    on: events.on,
   };
   return self;
 }
