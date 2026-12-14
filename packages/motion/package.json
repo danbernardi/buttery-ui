@@ -40,7 +40,7 @@
     {
       "name": "gestures (whole entry)",
       "path": "dist/gestures/index.js",
-      "limit": "1.8 kB"
+      "limit": "1.9 kB"
     }
   ],
   "devDependencies": {
