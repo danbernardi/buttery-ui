@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { animationFrameScheduler, spring, type PhysicsSetting, type Scheduler, type Spring } from '@buttery-ui/motion';
-import { CENTER, FIRST_TARGET, HEIGHT, SECOND_TARGET, WIDTH, translate, type Point } from './interruptPlaygroundLayout';
+import { CENTER, HEIGHT, WIDTH, retargetPair, translate, type Point, type Random } from './interruptPlaygroundLayout';
 
 const TRAIL_MS = 1200;
 /** Several visible wobbles, so the momentum carried through a Retarget is easy to see. */
@@ -26,6 +26,11 @@ export interface InterruptPlaygroundProps {
   setting?: PhysicsSetting;
   /** How long the "Retarget at …ms" button waits before setting the second Target, in ms. */
   retargetAfter?: number;
+  /**
+   * Where the "Retarget at …ms" button gets its randomness: which way the path turns, and how
+   * far each Target is nudged from its corner. Defaults to `Math.random`; stories pin it.
+   */
+  random?: Random;
 }
 
 /**
@@ -37,7 +42,7 @@ export interface InterruptPlaygroundProps {
  * share one scheduler, which wraps the default one to draw after every engine
  * frame. Nothing runs, and nothing re-renders, while the dot is at Rest.
  */
-export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150 }: InterruptPlaygroundProps) {
+export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150, random = Math.random }: InterruptPlaygroundProps) {
   const dotRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
   const trailRef = useRef<SVGPolylineElement>(null);
@@ -103,8 +108,10 @@ export function InterruptPlayground({ setting = WOBBLY, retargetAfter = 150 }: I
 
   const retargetMidFlight = () => {
     clearTimeout(pendingRetarget.current);
-    sendTo(FIRST_TARGET);
-    pendingRetarget.current = setTimeout(() => sendTo(SECOND_TARGET), retargetAfter);
+    if (!engine) return;
+    const [first, second] = retargetPair({ x: engine.axes.x.value, y: engine.axes.y.value }, random);
+    sendTo(first);
+    pendingRetarget.current = setTimeout(() => sendTo(second), retargetAfter);
   };
 
   const reset = () => {

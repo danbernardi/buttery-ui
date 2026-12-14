@@ -1,11 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
 import { InterruptPlayground } from './InterruptPlayground';
-import { CENTER, FIRST_TARGET, SECOND_TARGET, translate, type Point } from './interruptPlaygroundLayout';
+import { CENTER, WIDTH, retargetPair, translate, type Point } from './interruptPlaygroundLayout';
+
+/** No randomness: the button's Targets from the center are exactly top right, then bottom right. */
+const pinned = () => 0;
+const [FIRST_TARGET, SECOND_TARGET] = retargetPair(CENTER, pinned);
 
 const meta = {
   component: InterruptPlayground,
   parameters: { layout: 'centered' },
+  args: { random: pinned },
 } satisfies Meta<typeof InterruptPlayground>;
 
 export default meta;
@@ -33,12 +38,43 @@ async function watchDot(dot: HTMLElement, done: (point: Point) => boolean, timeo
 /** Watches the dot until it is drawn exactly at `point`, which only happens at Rest there. */
 const untilAt = (point: Point) => (p: Point) => translate(p) === translate(point);
 
+/** Watches the dot from when it starts moving until it has been drawn in one place for several frames. */
+async function watchRun(dot: HTMLElement): Promise<Point[]> {
+  const start = drawnAt(dot);
+  const path = await watchDot(dot, (p) => translate(p) !== translate(start));
+  let still = 0;
+  await watchDot(dot, (p) => {
+    const last = path[path.length - 1];
+    still = translate(p) === translate(last) ? still + 1 : 0;
+    path.push(p);
+    return still >= 5;
+  });
+  return path;
+}
+
+/** How far the path reaches across the frame, left to right. */
+const span = (path: Point[]) => Math.max(...path.map((p) => p.x)) - Math.min(...path.map((p) => p.x));
+
 /**
  * Click to send the dot somewhere, click again mid-flight. Runs on `@buttery-ui/motion`'s
- * public API only. The play function sets a Target, Retargets it 150ms in, and checks the
- * dot comes to Rest at the second Target.
+ * public API only. "Retarget at 150ms" picks its Targets from where the dot is, with a little
+ * randomness, so every press sends it across the frame and then turns it sharply. The play
+ * function presses it twice and checks both runs cross the frame, rather than bouncing in place.
  */
 export const Default: Story = {
+  args: { random: Math.random },
+  play: async ({ canvas, userEvent }) => {
+    const dot = canvas.getByRole('img', { name: 'Dot' });
+    const button = canvas.getByRole('button', { name: /retarget at 150ms/i });
+    await userEvent.click(button);
+    await expect(span(await watchRun(dot))).toBeGreaterThan(WIDTH / 4);
+    await userEvent.click(button);
+    await expect(span(await watchRun(dot))).toBeGreaterThan(WIDTH / 2);
+  },
+};
+
+/** With the randomness pinned, the Retarget sends the dot top right, then bottom right, where it comes to Rest. */
+export const PinnedTargets: Story = {
   play: async ({ canvas, userEvent }) => {
     const dot = canvas.getByRole('img', { name: 'Dot' });
     await userEvent.click(canvas.getByRole('button', { name: /retarget at 150ms/i }));
