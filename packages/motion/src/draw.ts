@@ -1,18 +1,6 @@
-import type { Loop } from './scheduler.js';
-import { watch, type Source } from './source.js';
-import type { Motion } from './spring.js';
+import { sample, watchAll, type Samples, type Sources } from './source.js';
 
-/**
- * Named sources to draw from, such as `{ x, y }`: an object (or interface) whose every property
- * is a {@link Source}, such as a Spring or a Derived value.
- */
-export type Sources<S> = { [K in keyof S]: Source };
-
-/**
- * The value and velocity ({@link Motion}) of every source as of the frame being drawn, under
- * the same names as the sources.
- */
-export type Samples<S extends Sources<S>> = { [K in keyof S]: Motion };
+export type { Samples, Sources };
 
 /**
  * Inline styles to write, by property name: camelCase (`backgroundColor`) or a CSS custom
@@ -51,23 +39,17 @@ export type Dispose = () => void;
  */
 export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<S>) => void): Dispose {
   let live = true;
-  const run = () => {
-    const samples = {} as Samples<S>;
-    for (const key in sources) samples[key] = { value: sources[key].value, velocity: sources[key].velocity };
-    fn(samples);
-  };
   // One job per frame, however many sources moved: the loop holds each job once, and a job
   // started during a frame runs after the Springs that started it, in that same frame.
   const job = () => {
-    if (live) run();
+    if (live) fn(sample(sources));
     return false;
   };
-  const unwatch: (() => void)[] = [];
-  for (const key in sources) unwatch.push(watch(sources[key], (loop: Loop) => loop.start(job)));
-  run();
+  const unwatch = watchAll(sources, (loop) => loop.start(job));
+  fn(sample(sources));
   return () => {
     live = false;
-    unwatch.forEach((stop) => stop());
+    unwatch();
   };
 }
 

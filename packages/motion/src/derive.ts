@@ -1,7 +1,6 @@
-import type { Samples, Sources } from './draw.js';
 import { isReducedMotion } from './reduced.js';
 import type { Loop } from './scheduler.js';
-import { moved, watch, type Source } from './source.js';
+import { moved, sample, watchAll, type Samples, type Source, type Sources } from './source.js';
 
 /**
  * A value computed from the value and velocity of one or more sources (Springs or other
@@ -67,17 +66,20 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
       beforeAt = at;
       at = time;
     }
+    const samples = sample(sources);
     let still = true;
-    const samples = {} as Samples<S>;
-    for (const key in sources) {
-      samples[key] = { value: sources[key].value, velocity: sources[key].velocity };
-      if (samples[key].velocity !== 0) still = false;
-    }
+    for (const key in samples) if (samples[key].velocity !== 0) still = false;
     value = fn(samples);
     velocity = still || beforeAt === undefined ? 0 : ((value - before) / (time! - beforeAt)) * 1000;
   };
 
-  const unwatch: (() => void)[] = [];
+  // Watching starts now; `self` is only told on later frames, once it exists.
+  const unwatch = watchAll(sources, (on) => {
+    // Only marked: the value is computed when read, once however many sources moved.
+    loop = on;
+    stale = true;
+    moved(self, on);
+  });
   const self: Derived = {
     get value() {
       read();
@@ -90,17 +92,8 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
     dispose() {
       // Computed once more, so it keeps the value it had when it stopped.
       read();
-      unwatch.forEach((stop) => stop());
+      unwatch();
     },
   };
-  for (const key in sources)
-    unwatch.push(
-      watch(sources[key], (on) => {
-        // Only marked: the value is computed when read, once however many sources moved.
-        loop = on;
-        stale = true;
-        moved(self, on);
-      }),
-    );
   return self;
 }
