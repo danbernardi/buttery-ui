@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
-import { createTestScheduler, setReducedMotion, spring, type TestScheduler } from '../index.js';
+import { createTestScheduler, setReducedMotion, spring, type SpringResult, type TestScheduler } from '../index.js';
 import { draggable, type DraggableOptions } from './index.js';
 
 const cleanups: (() => void)[] = [];
@@ -343,6 +343,77 @@ describe('draggable', () => {
       [270, 150],
     ]);
     expect(seen).toEqual(['drag 120', 'release 200']);
+  });
+
+  describe('settle', () => {
+    const flick: [number, number][] = [
+      [150, 150],
+      [160, 150],
+      [170, 150],
+      [180, 150],
+      [190, 150],
+    ];
+
+    it('fires after release, with the promise of the move to a Snap point', async () => {
+      const { scheduler, x, d } = setup({ snapPoints: { x: [0, 400] } });
+      const seen: string[] = [];
+      let result: Promise<SpringResult> | undefined;
+      d.on('release', () => seen.push('release'));
+      d.on('settle', (payload) => {
+        seen.push(`settle ${x.target}`);
+        result = payload.result;
+      });
+      await drag(scheduler, flick);
+      expect(seen).toEqual(['release', 'settle 400']);
+      scheduler.advance(5000);
+      expect(await result).toEqual({ finished: true });
+    });
+
+    it('resolves { finished: false } when the Coast is interrupted on any axis', async () => {
+      const { scheduler, x, d } = setup();
+      const results: Promise<SpringResult>[] = [];
+      d.on('settle', ({ result }) => results.push(result));
+      await drag(scheduler, flick);
+      scheduler.advance(50);
+      void x.setTarget(0);
+      expect(results).toHaveLength(1);
+      expect(await results[0]).toEqual({ finished: false });
+    });
+
+    it('resolves { finished: true } once every axis has come to Rest', async () => {
+      const { scheduler, d } = setup({ bounds: { x: { min: 0, max: 100 } } });
+      let finished: boolean | undefined;
+      d.on('settle', ({ result }) => void result.then((r) => (finished = r.finished)));
+      await drag(scheduler, flick);
+      scheduler.advance(10_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(finished).toBe(true);
+    });
+
+    it('fires for a tap that caught the element, and not for one on a resting element', async () => {
+      const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200, 400] } });
+      const seen: string[] = [];
+      d.on('tap', () => seen.push('tap'));
+      d.on('settle', () => seen.push(`settle ${x.target}`));
+      await drag(scheduler, [[150, 150]]);
+      x.setTarget(400);
+      scheduler.advance(80);
+      await drag(scheduler, [[150, 150]]);
+      expect(seen).toEqual(['tap', 'tap', 'settle 200']);
+    });
+
+    it('fires for a cancel after the element moved', async () => {
+      const { el, scheduler, d } = setup({ snapPoints: { x: [0, 200] } });
+      let pointerId = -1;
+      el.addEventListener('pointerdown', (e) => (pointerId = e.pointerId));
+      const seen: string[] = [];
+      d.on('cancel', () => seen.push('cancel'));
+      d.on('settle', () => seen.push('settle'));
+      await drag(scheduler, [[150, 150], [200, 150]], { release: false });
+      el.dispatchEvent(new PointerEvent('pointercancel', { pointerId, clientX: 200, clientY: 150 }));
+      expect(seen).toEqual(['cancel', 'settle']);
+    });
   });
 
   it('waits for the pointer to move the threshold before following', async () => {

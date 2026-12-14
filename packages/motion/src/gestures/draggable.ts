@@ -1,8 +1,9 @@
 import type { Bounds } from '../bounds.js';
 import type { Deceleration } from '../deceleration.js';
 import type { Scheduler } from '../scheduler.js';
-import type { Spring } from '../spring.js';
-import { gesture, type Gesture, type GestureTarget } from './gesture.js';
+import { listeners } from '../listeners.js';
+import type { Spring, SpringResult } from '../spring.js';
+import { gesture, type GestureEvents, type GestureTarget } from './gesture.js';
 import { rubberBand, unRubberBand } from './rubber-band.js';
 import { selectSnapPoint } from './snap.js';
 
@@ -56,12 +57,63 @@ export interface DraggableOptions {
   scheduler?: Scheduler;
 }
 
+/** The payload of a draggable's `settle` event: the move that settles its Springs. */
+export interface DraggableSettle {
+  /**
+   * Resolves `{ finished: true }` once every Spring has come to Rest at the end of this move,
+   * or `{ finished: false }` as soon as one of them is interrupted (a Retarget, a Coast, a Jump
+   * or a Catch). It never rejects.
+   */
+  result: Promise<SpringResult>;
+}
+
 /**
- * A draggable element. Create one with {@link draggable}. It is the {@link Gesture} that drives
- * the Springs: its listeners run after the Springs have been moved, so they read the outcome
- * (on `release`, the Snap point chosen as `target`, or the Coast's Projection).
+ * The events a {@link Draggable} emits: those of its gesture (see {@link GestureEvents}), and
+ * `settle`. Every listener runs after the Springs have been moved, so it reads the outcome (on
+ * `release`, the Snap point chosen as `target`, or where the Coast will stop).
  */
-export type Draggable = Gesture;
+export interface DraggableEvents extends GestureEvents {
+  /**
+   * The draggable let go of the Springs and started the move that settles them: after a
+   * `release`, after a `tap` that caught them, or after a `cancel` once they were moved or
+   * caught. Fires right after that event. Carries the promise of the move.
+   */
+  settle: DraggableSettle;
+}
+
+/** A draggable element. Create one with {@link draggable}. */
+export interface Draggable {
+  /**
+   * Subscribes `listener` to `event` (see {@link DraggableEvents}). Listeners run
+   * synchronously, in the order they subscribed.
+   *
+   * @returns A function that unsubscribes `listener`.
+   *
+   * @example
+   * drag.on('settle', async ({ result }) => {
+   *   const { finished } = await result;
+   *   if (finished) console.log('at Rest where it was thrown');
+   * });
+   */
+  on<E extends keyof DraggableEvents>(event: E, listener: (payload: DraggableEvents[E]) => void): () => void;
+  /** Stops listening to the element. Calling it again does nothing. */
+  dispose(): void;
+}
+
+/**
+ * The promise of a move made of the Springs' `results`: `{ finished: false }` as soon as one of
+ * them is, otherwise `{ finished: true }` once all are.
+ */
+const together = (results: Promise<SpringResult>[]) =>
+  new Promise<SpringResult>((resolve) => {
+    // One more than there are, taken by the call below, so it never waits on an empty list.
+    let unresolved = results.length + 1;
+    const oneFinished = () => {
+      if (--unresolved === 0) resolve({ finished: true });
+    };
+    for (const result of results) void result.then(({ finished }) => (finished ? oneFinished() : resolve({ finished })));
+    oneFinished();
+  });
 
 /**
  * Connects pointer drags on `element` to Springs, for catch → follow → coast → snap in one call.
@@ -88,7 +140,8 @@ export type Draggable = Gesture;
  *   `pan-x` for y only), so touch drags are not taken over by scrolling.
  * @param options - The Springs per axis, bounds, Snap points, Rubber band, deceleration,
  *   flick velocity, threshold and scheduler (see {@link DraggableOptions}).
- * @returns The {@link Draggable}, to subscribe to its gesture events and dispose of it.
+ * @returns The {@link Draggable}, to subscribe to its events (such as `settle`, with the
+ *   promise of the move that settles it) and dispose of it.
  *
  * @example
  * // A window flung into any corner of a 600×400 area.
@@ -125,9 +178,9 @@ export function draggable(
     const undraw = (drawn: number) => (range === false ? drawn : unRubberBand(drawn, limits, range));
     /** Lets go of this axis at `velocity`: off to a Snap point, or Coasting within the bounds. */
     const settle = (velocity: number) => {
-      if (!points?.length) return void s.coast({ velocity, deceleration, bounds: limits });
+      if (!points?.length) return s.coast({ velocity, deceleration, bounds: limits });
       const i = selectSnapPoint(points, s.value, velocity, { deceleration, flickVelocity });
-      void s.setTarget(points[i], { velocity });
+      return s.setTarget(points[i], { velocity });
     };
     // `from`: where the Spring was at the press.
     return [{ axis, spring: s, draw, undraw, settle, from: 0 }];
@@ -140,31 +193,48 @@ export function draggable(
     deceleration,
     scheduler,
   });
+  const events = listeners<DraggableEvents>();
   // Whether the pointer has moved the Springs (a drag) or stopped them (a Catch) since the
   // press: only then do they settle when it lets go.
   let held = false;
-  g.on('press', () => {
+  /**
+   * Passes the gesture's `type` events on to the draggable's listeners, once `handle` has moved
+   * the Springs. A handle that settles them returns the promise of that move, which `settle`
+   * then carries, right after the event.
+   */
+  const pass = <E extends keyof GestureEvents>(
+    type: E,
+    handle: (payload: GestureEvents[E]) => Promise<SpringResult> | void = () => {},
+  ) =>
+    g.on(type, (payload) => {
+      const result = handle(payload);
+      // A gesture event's payload is the draggable's too: DraggableEvents extends GestureEvents.
+      events.emit(type, payload as DraggableEvents[E]);
+      if (result) events.emit('settle', { result });
+    });
+  /** Settles every axis at the velocity given for it, if held: the promise of that move. */
+  const letGo = (velocity: Partial<Record<Axis, number>>) => {
+    if (!held) return;
+    held = false;
+    return together(axes.map((a) => a.settle(velocity[a.axis] ?? 0)));
+  };
+  pass('press', () => {
     held = false;
     for (const a of axes) a.from = a.spring.value;
   });
-  g.on('catch', () => {
+  pass('catch', () => {
     held = true;
     for (const a of axes) a.spring.jump(a.from);
   });
-  g.on('drag', ({ offset }) => {
+  pass('dragStart');
+  pass('drag', ({ offset }) => {
     held = true;
     for (const a of axes) a.spring.jump(a.draw(a.undraw(a.from) + offset[a.axis]));
   });
-  g.on('release', ({ velocity }) => {
-    if (held) for (const a of axes) a.settle(velocity[a.axis]);
-  });
+  pass('release', ({ velocity }) => letGo(velocity));
   // A tap that caught it lets go with no throw.
-  g.on('tap', () => {
-    if (held) for (const a of axes) a.settle(0);
-  });
+  pass('tap', () => letGo({}));
   // The browser took over, or the gesture went the other way: no throw, it settles as if let go still.
-  g.on('cancel', () => {
-    if (held) for (const a of axes) a.settle(0);
-  });
-  return g;
+  pass('cancel', () => letGo({}));
+  return { on: events.on, dispose: g.dispose };
 }

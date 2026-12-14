@@ -34,7 +34,8 @@ export interface FlingToDockProps {
  * Proximity capture is not a `draggable` option: the demo builds it from the public API of
  * `@buttery-ui/motion`. One `draggable` with no Snap points makes the Group's two Springs Coast
  * on Release; one `onFrame` watches them and calls `setTarget` on the first dock in reach. The
- * Coast's promise resolves `{ finished: true }` only if nothing captured or caught the puck.
+ * Coast's promise, which the draggable's `settle` event carries, resolves `{ finished: true }`
+ * only if nothing captured or caught the puck.
  */
 export function FlingToDock({
   setting = 'snappy',
@@ -59,13 +60,16 @@ export function FlingToDock({
       capture = null;
     });
     drag.on('catch', () => setStatus('Caught'));
-    drag.on('release', ({ velocity }) => {
+    drag.on('release', () => {
       setDocked(null);
       setStatus('Coasting');
       capture = captureOnce(DOCKS, radius, pos.value);
-      // `draggable` has already started the Coast; Coasting again from the same instant with the
-      // same velocity changes nothing but hands us its promise.
-      void pos.coast({ velocity, deceleration, bounds: BOUNDS }).then(({ finished }) => {
+    });
+    // Fires right after the Release that started the Coast (and after a tap or cancel, which arm
+    // no capture). A capture or a Catch interrupts the Coast, so it finishes only on a miss.
+    drag.on('settle', ({ result }) => {
+      if (!capture) return;
+      void result.then(({ finished }) => {
         if (finished) setStatus('Missed: no dock in reach');
       });
     });
