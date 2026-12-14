@@ -128,3 +128,72 @@ describe('pause', () => {
     expect(s.value).toBeCloseTo(reference(100).value, 9);
   });
 });
+
+describe('step', () => {
+  const frame = 1000 / 60;
+
+  it('advances exactly one frame while paused', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(100);
+    scheduler.advance(100);
+    time.pause();
+
+    time.step();
+    expect(s.value).toBeCloseTo(reference(100 + frame).value, 9);
+    time.step();
+    expect(s.value).toBeCloseTo(reference(100 + 2 * frame).value, 9);
+    expect(s.velocity).toBeCloseTo(reference(100 + 2 * frame).velocity, 9);
+
+    // Stepping leaves the engine paused.
+    expect(time.paused).toBe(true);
+    scheduler.advance(1000);
+    expect(s.value).toBeCloseTo(reference(100 + 2 * frame).value, 9);
+  });
+
+  it('pauses a running engine first', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(100);
+    time.step();
+    expect(time.paused).toBe(true);
+    expect(s.value).toBeCloseTo(reference(frame).value, 9);
+    scheduler.advance(1000);
+    expect(s.value).toBeCloseTo(reference(frame).value, 9);
+  });
+
+  it('steps a frame of engine time at the current Time scale', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    time.timeScale = 0.5;
+    const s = spring(0, wobbly, { scheduler });
+    time.pause();
+    s.setTarget(100);
+    time.step();
+    expect(s.value).toBeCloseTo(reference(frame / 2).value, 9);
+  });
+
+  it('steps by a given duration in milliseconds', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    time.pause();
+    s.setTarget(100);
+    time.step(100);
+    expect(s.value).toBeCloseTo(reference(100).value, 9);
+  });
+
+  it('lets a Spring that reaches Rest leave the frame loop', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    time.pause();
+    s.setTarget(100);
+    time.step(10_000);
+    expect(s.value).toBe(100);
+    time.resume();
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+});

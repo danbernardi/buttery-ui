@@ -104,6 +104,14 @@ export interface TimeControl {
   pause(): void;
   /** Lets engine time run again from where it was paused; the time spent paused is skipped. */
   resume(): void;
+  /**
+   * Pauses engine time if it is running, then advances it by one frame and runs that frame
+   * right away, so motion can be inspected frame by frame.
+   *
+   * @param ms - The frame's length in real milliseconds, scaled by the Time scale like any
+   *   other time. Defaults to one frame at 60 fps (1000 / 60).
+   */
+  step(ms?: number): void;
 }
 
 /**
@@ -168,6 +176,10 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     // A frame requested before a pause still arrives; it runs nothing and asks for no more.
     if (paused) return;
     sync(time);
+    run();
+  };
+
+  const run = () => {
     for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
     if (jobs.size) request();
   };
@@ -213,6 +225,11 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
         clock = scheduler.now();
         if (jobs.size) request();
       }
+    },
+    step(ms = 1000 / 60) {
+      paused = true;
+      frameTime += ms * scale;
+      run();
     },
   };
 }
