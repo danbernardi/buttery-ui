@@ -18,7 +18,7 @@ function content(height: number, width = 200) {
 describe('autoSize', () => {
   it('starts at the content’s measured height, at Rest', () => {
     const scheduler = createTestScheduler();
-    const size = autoSize(content(120), { scheduler });
+    const size = autoSize(content(120), 'smooth', { scheduler });
     cleanups.push(size.dispose);
     expect(size.height.value).toBe(120);
     expect(size.height.target).toBe(120);
@@ -28,7 +28,7 @@ describe('autoSize', () => {
   it('springs to the content’s new height when it resizes, from where it was', async () => {
     const scheduler = createTestScheduler();
     const el = content(120);
-    const size = autoSize(el, { scheduler });
+    const size = autoSize(el, 'smooth', { scheduler });
     cleanups.push(size.dispose);
     el.style.height = '300px';
     await expect.poll(() => size.height.target).toBe(300);
@@ -43,7 +43,7 @@ describe('autoSize', () => {
   it('Retargets with no jump when the content resizes mid-flight', async () => {
     const scheduler = createTestScheduler();
     const el = content(100);
-    const size = autoSize(el, { scheduler });
+    const size = autoSize(el, 'smooth', { scheduler });
     cleanups.push(size.dispose);
     el.style.height = '300px';
     await expect.poll(() => size.height.target).toBe(300);
@@ -69,7 +69,7 @@ describe('autoSize', () => {
     const scheduler = createTestScheduler();
     const el = content(100, 150);
     el.style.display = 'inline-block';
-    const size = autoSize(el, { axis: 'both', scheduler });
+    const size = autoSize(el, 'smooth', { axis: 'both', scheduler });
     cleanups.push(size.dispose);
     expect([size.width.value, size.height.value]).toEqual([150, 100]);
     el.style.width = '250px';
@@ -82,7 +82,7 @@ describe('autoSize', () => {
   it('follows the width only, when asked', async () => {
     const scheduler = createTestScheduler();
     const el = content(100, 150);
-    const size = autoSize(el, { axis: 'width', scheduler });
+    const size = autoSize(el, 'smooth', { axis: 'width', scheduler });
     cleanups.push(size.dispose);
     expect(size).not.toHaveProperty('height');
     el.style.width = '250px';
@@ -92,7 +92,7 @@ describe('autoSize', () => {
   describe('collapse and expand', () => {
     it('collapses to zero and expands back to the content’s height', async () => {
       const scheduler = createTestScheduler();
-      const size = autoSize(content(120), { scheduler });
+      const size = autoSize(content(120), 'smooth', { scheduler });
       cleanups.push(size.dispose);
       expect(size.expanded).toBe(true);
 
@@ -112,7 +112,7 @@ describe('autoSize', () => {
 
     it('can start collapsed, at Rest at zero', () => {
       const scheduler = createTestScheduler();
-      const size = autoSize(content(120), { expanded: false, scheduler });
+      const size = autoSize(content(120), 'smooth', { expanded: false, scheduler });
       cleanups.push(size.dispose);
       expect(size.expanded).toBe(false);
       expect(size.height.value).toBe(0);
@@ -121,7 +121,7 @@ describe('autoSize', () => {
 
     it('reverses mid-flight with no jump when interrupted', async () => {
       const scheduler = createTestScheduler();
-      const size = autoSize(content(200), { scheduler });
+      const size = autoSize(content(200), 'smooth', { scheduler });
       cleanups.push(size.dispose);
       const collapsed = size.collapse();
       scheduler.advance(100);
@@ -141,7 +141,7 @@ describe('autoSize', () => {
     it('stays collapsed while the content resizes, and expands to its new size', async () => {
       const scheduler = createTestScheduler();
       const el = content(120);
-      const size = autoSize(el, { expanded: false, scheduler });
+      const size = autoSize(el, 'smooth', { expanded: false, scheduler });
       cleanups.push(size.dispose);
       el.style.height = '180px';
       await layoutSettled();
@@ -155,7 +155,7 @@ describe('autoSize', () => {
       const scheduler = createTestScheduler();
       const el = content(100, 150);
       el.style.display = 'inline-block';
-      const size = autoSize(el, { axis: 'both', scheduler });
+      const size = autoSize(el, 'smooth', { axis: 'both', scheduler });
       cleanups.push(size.dispose);
       size.collapse();
       scheduler.advance(2000);
@@ -166,10 +166,31 @@ describe('autoSize', () => {
     });
   });
 
+  it('moves with the given setting', async () => {
+    const run = async (setting: 'snappy' | 'gentle') => {
+      const scheduler = createTestScheduler();
+      const el = content(100);
+      const size = autoSize(el, setting, { scheduler });
+      cleanups.push(size.dispose);
+      el.style.height = '300px';
+      await expect.poll(() => size.height.target).toBe(300);
+      scheduler.advance(150);
+      return size.height.value;
+    };
+    expect(await run('snappy')).toBeGreaterThan(await run('gentle'));
+  });
+
+  it('defaults to following the height, expanded, moving smoothly', () => {
+    const size = autoSize(content(120));
+    cleanups.push(size.dispose);
+    expect(size.height.value).toBe(120);
+    expect(size.expanded).toBe(true);
+  });
+
   it('stops observing the content on dispose', async () => {
     const scheduler = createTestScheduler();
     const el = content(100);
-    const size = autoSize(el, { scheduler });
+    const size = autoSize(el, 'smooth', { scheduler });
     size.dispose();
     el.style.height = '300px';
     await layoutSettled();

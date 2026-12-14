@@ -10,31 +10,38 @@ export interface ReorderProps {
 
 /**
  * The reorder demo: a list whose order changes in the DOM at once, while every card springs
- * from where it was drawn to its new place. Reorder it again before it settles, or let "Keep
+ * from where it was drawn to its new place. Reorder it again before it comes to Rest, or let "Keep
  * shuffling" do so several times a second, and each card carries on from where it is, at the
  * speed it is going, toward its newest place: it never jumps.
  *
  * Built only on the public API of `@buttery-ui/motion`: one `layout()` per card. Each button
  * calls `snapshot()` on every card, changes the order in state, and after React has rendered
  * the new order, `play()` springs every card that moved. A card that moves again mid-flight is
- * Shifted, keeping its velocity. Nothing runs, and nothing re-renders, while the list is at Rest.
+ * Shifted, keeping its velocity. A new setting reaches every card's Layout delta in place, with
+`setSetting`, so it too applies mid-flight with no jump. Nothing runs, and nothing re-renders,
+while the list is at Rest.
  */
 export function Reorder({ setting = 'smooth' }: ReorderProps) {
   const [order, setOrder] = useState(() => ITEMS.map((item) => item.name));
-  const [status, setStatus] = useState('Settled');
+  const [status, setStatus] = useState('At Rest');
   const [keepShuffling, setKeepShuffling] = useState(false);
   const elements = useRef(new Map<string, HTMLLIElement>());
   const layouts = useRef(new Map<string, Layout>());
-  /** Counts the reorders played, so that only the latest one reports Settled. */
+  /** Counts the reorders played, so that only the latest one reports Rest. */
   const latest = useRef(0);
 
   useEffect(() => {
     const cards = layouts.current;
-    for (const [name, el] of elements.current) cards.set(name, layout(el, setting));
+    for (const [name, el] of elements.current) cards.set(name, layout(el));
     return () => {
       for (const card of cards.values()) card.dispose();
       cards.clear();
     };
+  }, []);
+
+  // A new setting, in place: a card on its way carries on from where it is, at its speed.
+  useEffect(() => {
+    for (const card of layouts.current.values()) card.delta.setSetting(setting);
   }, [setting]);
 
   /** Snapshot → change the DOM (through state) → play, in the layout effect below. */
@@ -47,9 +54,9 @@ export function Reorder({ setting = 'smooth' }: ReorderProps) {
   useLayoutEffect(() => {
     const plays = [...layouts.current.values()].map((card) => card.play());
     const current = ++latest.current;
-    // Settled once every card is at Rest in its new place, unless a later reorder came first.
+    // At Rest once every card is at Rest in its new place, unless a later reorder came first.
     void Promise.all(plays).then(() => {
-      if (current === latest.current) setStatus('Settled');
+      if (current === latest.current) setStatus('At Rest');
     });
   }, [order]);
 
@@ -67,7 +74,7 @@ export function Reorder({ setting = 'smooth' }: ReorderProps) {
       <div className="mb-4 flex items-end justify-between gap-6">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Reorder</h2>
-          <p className="mt-1 text-sm text-neutral-600">Reorder the list, then reorder it again before it settles.</p>
+          <p className="mt-1 text-sm text-neutral-600">Reorder the list, then reorder it again before it comes to Rest.</p>
         </div>
         <p role="status" className="shrink-0 text-sm font-medium text-neutral-900">
           {status}

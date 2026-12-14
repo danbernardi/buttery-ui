@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { UPDATE_STORY_ARGS } from 'storybook/internal/core-events';
+import { addons } from 'storybook/preview-api';
 import { expect } from 'storybook/test';
 import { Reorder } from './Reorder';
 import { ITEMS } from './reorderLayout';
@@ -78,7 +80,7 @@ export const Default: Story = {
   play: async ({ canvas }) => {
     await expect(drawnOrder(canvas)).toEqual(['One', 'Two', 'Three', 'Four', 'Five']);
     for (const el of cards(canvas).values()) await expect(el.style.transform).toBe('');
-    await expect(canvas.getByRole('status')).toHaveTextContent('Settled');
+    await expect(canvas.getByRole('status')).toHaveTextContent('At Rest');
   },
 };
 
@@ -96,7 +98,7 @@ export const Reverse: Story = {
     await untilRest(canvas);
     await expect(drawnOrder(canvas)).toEqual(['Five', 'Four', 'Three', 'Two', 'One']);
     for (const el of cards(canvas).values()) await expect(el.style.transform).toBe('');
-    await expect(canvas.getByRole('status')).toHaveTextContent('Settled');
+    await expect(canvas.getByRole('status')).toHaveTextContent('At Rest');
   },
 };
 
@@ -123,13 +125,13 @@ export const ReorderMidFlight: Story = {
     // No card ever jumps.
     await expect(topSpeed([...first, ...second])).toBeLessThan(MAX_SPEED);
     await expect(drawnOrder(canvas)).toEqual(['One', 'Five', 'Four', 'Three', 'Two']);
-    await expect(canvas.getByRole('status')).toHaveTextContent('Settled');
+    await expect(canvas.getByRole('status')).toHaveTextContent('At Rest');
   },
 };
 
 /**
- * "Keep shuffling" shuffles the list faster than a move can settle, so every shuffle lands
- * mid-flight. The cards never jump, and once it is turned off they settle in the last order.
+ * "Keep shuffling" shuffles the list faster than a move can come to Rest, so every shuffle lands
+ * mid-flight. The cards never jump, and once it is turned off they come to Rest in the last order.
  */
 export const KeepShuffling: Story = {
   name: 'Keep shuffling',
@@ -147,6 +149,24 @@ export const KeepShuffling: Story = {
     const listed = canvas.getAllByRole('listitem').map((el) => el.textContent);
     await expect(drawnOrder(canvas)).toEqual(listed);
     for (const el of cards(canvas).values()) await expect(el.style.transform).toBe('');
-    await expect(canvas.getByRole('status')).toHaveTextContent('Settled');
+    await expect(canvas.getByRole('status')).toHaveTextContent('At Rest');
+  },
+};
+
+/**
+ * Change the setting while every card is on its way: each carries on from where it is, at the
+ * speed it is going, under the new setting. Nothing snaps into place.
+ */
+export const ChangeSettingMidFlight: Story = {
+  name: 'Change setting mid-flight',
+  play: async ({ canvas, userEvent, id }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Reverse' }));
+    const frames: Sample[] = [];
+    for (let i = 0; i < 6; i++) frames.push(await sample(canvas));
+    addons.getChannel().emit(UPDATE_STORY_ARGS, { storyId: id, updatedArgs: { setting: editablePhysics('gentle') } });
+    frames.push(...(await untilRest(canvas)));
+    await expect(topSpeed(frames)).toBeLessThan(MAX_SPEED);
+    await expect(drawnOrder(canvas)).toEqual(['Five', 'Four', 'Three', 'Two', 'One']);
+    await expect(canvas.getByRole('status')).toHaveTextContent('At Rest');
   },
 };

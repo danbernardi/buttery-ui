@@ -95,7 +95,7 @@ describe('layout', () => {
     void l.play();
     scheduler.advance(100);
     const before = seen(el);
-    const velocity = l.offset.velocity;
+    const velocity = l.delta.velocity;
     expect(velocity.x).not.toBe(0);
 
     l.snapshot();
@@ -103,7 +103,7 @@ describe('layout', () => {
     el.style.width = '50px';
     void l.play();
     expect(seen(el)).toEqual(before);
-    expect(l.offset.velocity).toEqual(velocity);
+    expect(l.delta.velocity).toEqual(velocity);
     // Still heading right for a frame: the velocity it had carries on, then it turns for its new box.
     scheduler.frame();
     expect(seen(el).left).toBeGreaterThan(before.left);
@@ -115,7 +115,7 @@ describe('layout', () => {
     const el = box();
     const { scheduler, l } = setup(el);
     const starts: number[] = [];
-    l.offset.on('start', () => starts.push(scheduler.time));
+    l.delta.on('start', () => starts.push(scheduler.time));
     l.snapshot();
     el.style.left = '100.25px';
     void l.play();
@@ -131,14 +131,14 @@ describe('layout', () => {
     el.style.left = '300px';
     void l.play();
     scheduler.advance(100);
-    const x = l.offset.springs.x;
+    const x = l.delta.springs.x;
     const course = { value: x.value, velocity: x.velocity, target: x.target };
 
     l.snapshot();
     el.style.top = '200px';
     void l.play();
     expect({ value: x.value, velocity: x.velocity, target: x.target }).toEqual(course);
-    expect(l.offset.springs.y.value).toBe(-100);
+    expect(l.delta.springs.y.value).toBe(-100);
   });
 
   it('resolves { finished: true } at Rest in the new box, or { finished: false } when a later change interrupts it', async () => {
@@ -199,6 +199,84 @@ describe('layout', () => {
     expect(seen(el)).toEqual({ left: 100, top: 100, width: 0, height: 0 });
     scheduler.advance(3000);
     expect(seen(el)).toEqual({ left: 300, top: 100, width: 0, height: 0 });
+  });
+
+  it('springs up from a size of zero, scaled from nothing', () => {
+    const el = box();
+    el.style.width = '0px';
+    el.style.height = '0px';
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.width = '100px';
+    el.style.height = '50px';
+    void l.play();
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 0, height: 0 });
+    scheduler.advance(100);
+    const mid = seen(el);
+    expect(mid.width).toBeGreaterThan(0);
+    expect(mid.width).toBeLessThan(100);
+    expect(mid.height).toBeGreaterThan(0);
+    expect(mid.height).toBeLessThan(50);
+    scheduler.advance(3000);
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+  });
+
+  it('never mirrors the element when a bouncy shrink overshoots past zero size', () => {
+    const el = box();
+    const scheduler = createTestScheduler();
+    const l = layout(el, { duration: 0.6, bounce: 0.9 }, { scheduler });
+    cleanups.push(l.dispose);
+    l.snapshot();
+    el.style.width = '2px';
+    el.style.height = '1px';
+    void l.play();
+    const scales: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      scheduler.frame();
+      const { a, d } = new DOMMatrix(getComputedStyle(el).transform);
+      scales.push(a, d);
+    }
+    expect(Math.min(...scales)).toBe(0);
+  });
+
+  it("keeps the element's own inline transform: composed while it moves, and back as it was at Rest", () => {
+    const el = box();
+    el.style.transform = 'rotate(10deg)';
+    el.style.transformOrigin = '10px 20px';
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    void l.play();
+    expect(el.style.transform).toMatch(/rotate\(10deg\)$/);
+    scheduler.advance(3000);
+    expect(el.style.transform).toBe('rotate(10deg)');
+    expect(el.style.transformOrigin).toBe('10px 20px');
+    expect(l.box.left).toBe(300);
+  });
+
+  it("follows a change to the element's own inline transform made at Rest", () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    el.style.transform = 'scale(2)';
+    l.snapshot();
+    el.style.left = '300px';
+    void l.play();
+    scheduler.advance(3000);
+    expect(el.style.transform).toBe('scale(2)');
+    expect(el.style.transformOrigin).toBe('');
+  });
+
+  it("puts the element's own inline transform back when disposed mid-flight", () => {
+    const el = box();
+    el.style.transform = 'rotate(10deg)';
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    void l.play();
+    scheduler.advance(100);
+    l.dispose();
+    expect(el.style.transform).toBe('rotate(10deg)');
+    expect(el.style.transformOrigin).toBe('');
   });
 
   it('draws the element in its layout box once disposed, and stops', () => {
