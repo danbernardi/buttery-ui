@@ -21,3 +21,5 @@ export type {
   GestureTarget,
   Offset,
 } from './gesture.js';
+export { draggable } from './draggable.js';
+export type { Draggable, DraggableOptions } from './draggable.js';

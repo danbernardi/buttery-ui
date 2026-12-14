@@ -33,3 +33,24 @@ export function rubberBand(value: number, { min = -Infinity, max = Infinity }: B
   if (value < min) return min - band(min - value, range);
   return value;
 }
+
+/**
+ * How far past a bound a drag went, for an element drawn `drawn` past it: the inverse of
+ * `band`, x = drawn / (range - drawn), overflow = x · range / 0.55. An element drawn `range`
+ * past or more (which a spring can overshoot to) counts as drawn just short of it.
+ */
+const unband = (drawn: number, range: number) => {
+  const d = Math.min(drawn, 0.99 * range);
+  return ((d / (range - d)) * range) / RESISTANCE;
+};
+
+/**
+ * The inverse of {@link rubberBand} (internal): the dragged value that draws the element at
+ * `drawn`. A drag that picks up an element resting or caught past a bound starts from here, so
+ * it continues from where the element is, with no jump.
+ */
+export function unRubberBand(drawn: number, { min = -Infinity, max = Infinity }: Bounds, range: number): number {
+  if (drawn > max) return max + unband(drawn - max, range);
+  if (drawn < min) return min - unband(min - drawn, range);
+  return drawn;
+}
