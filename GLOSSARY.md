@@ -31,7 +31,7 @@ _Avoid_: Displace, rebase, offset
 
 **Rest**:
 The state of a **Spring** that sits at its **Target**, close enough in both position and speed to count as stopped.
-_Avoid_: Done, complete, finished, idle
+_Avoid_: Done, complete, finished, idle (the one exception: the `{ finished }` result of a `setTarget` promise, whose shape the spec fixes)
 
 **Group**:
 Several **Springs** that share one physics setting and are set together, counting as at **Rest** only once all of them are.

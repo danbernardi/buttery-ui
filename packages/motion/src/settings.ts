@@ -8,7 +8,7 @@ export type { PhysicsSetting };
  */
 export interface DurationSetting {
   /**
-   * How long the motion takes to feel finished, in seconds: the period of the spring's
+   * How long the motion takes to feel settled, in seconds: the period of the spring's
    * undamped oscillation. Must be greater than 0.
    */
   duration: number;

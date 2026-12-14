@@ -156,6 +156,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   let clock: number | undefined;
   let scale = 1;
   let paused = false;
+  // Whether a frame has been asked for and has not arrived yet.
   let requested = false;
 
   const sync = (time: number) => {
@@ -201,7 +202,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   };
 
   const time = () => {
-    // While idle, time is read from the clock; while running, it stays at the last frame's
+    // While nothing needs frames, time is read from the clock; while anything runs, it stays at the last frame's
     // time, so every reading between two frames agrees with what was last drawn. A Target set
     // between frames (e.g. from an input handler) therefore starts from the last frame drawn,
     // and the next frame advances it by the whole frame interval: no frame of motion is lost.
