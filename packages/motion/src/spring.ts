@@ -1,5 +1,5 @@
 import { decayRate, type Deceleration } from './deceleration.js';
-import type { Bounds } from './bounds.js';
+import { clamp, type Bounds } from './bounds.js';
 import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
@@ -379,17 +379,18 @@ export function spring(
       settleSpring();
       return begin(previousTarget);
     },
-    coast({ velocity, deceleration, bounds: { min = -Infinity, max = Infinity } = {} } = {}) {
+    coast({ velocity, deceleration, bounds = {} } = {}) {
       const { value: x, velocity: current } = sample(loop.time());
       const v = velocity ?? current;
       // One that starts beyond a bound springs back to it at once.
-      if (x < min || x > max) return self.setTarget(Math.min(max, Math.max(min, x)), { velocity: v });
+      const within = clamp(x, bounds);
+      if (within !== x) return self.setTarget(within, { velocity: v });
       // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
       // its motion.
       const r = decayRate(deceleration, reducedMotion !== 'keep' && isReducedMotion());
       const to = x + v / r;
       // Where it comes to Rest: at the bound it would cross, or at its Projection.
-      const end = Math.min(max, Math.max(min, to));
+      const end = clamp(to, bounds);
       if (reduced('instant')) {
         self.jump(end);
         return Promise.resolve({ finished: true });

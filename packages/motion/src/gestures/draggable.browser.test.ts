@@ -146,6 +146,53 @@ describe('draggable', () => {
     });
   });
 
+  describe('picking up an element past a bound', () => {
+    const bounds = { x: { min: 0, max: 100 } };
+
+    it('picks up a Spring past the lower bound where it is, with no jump', async () => {
+      const { scheduler, x } = setup({ bounds, rubberBand: 200 }, { x: -40, y: 0 });
+      await drag(
+        scheduler,
+        [
+          [150, 150],
+          [160, 150],
+        ],
+        { release: false },
+      );
+      // Drawn 40 short of the bound, it was dragged ≈ 90.909 short of it; 10 px back is ≈ 80.909:
+      // x = 80.909 · 0.55 / 200 ≈ 0.2225, drawn x / (x + 1) · 200 ≈ 36.401 short.
+      expect(x.value).toBeCloseTo(-36.401, 3);
+    });
+
+    it('is continuous: a small drag moves it a little, and never further than the pointer', async () => {
+      for (const at of [100.5, 120, 180, -0.5, -20, -80]) {
+        const { scheduler, x } = setup({ bounds, rubberBand: 200, threshold: 1 }, { x: at, y: 0 });
+        await drag(scheduler, [
+          [150, 150],
+          [152, 150],
+        ]);
+        const moved = x.value - at;
+        expect(moved).toBeGreaterThan(0);
+        expect(moved).toBeLessThanOrEqual(2);
+        cleanups.splice(0).forEach((cleanup) => cleanup());
+      }
+    });
+
+    it('picks up a Spring that overshot range past a bound from just short of range past it', async () => {
+      const { scheduler, x } = setup({ bounds, rubberBand: 200 }, { x: 600, y: 0 });
+      await drag(
+        scheduler,
+        [
+          [150, 150],
+          [160, 150],
+        ],
+        { release: false },
+      );
+      // Counted as drawn 0.99 · 200 = 198 past the bound, then dragged 10 px further.
+      expect(x.value).toBeCloseTo(298.0005, 3);
+    });
+  });
+
   describe('Release with Snap points', () => {
     const snapPoints = { x: [0, 200, 400] };
     // 10 px every 16 ms of virtual time: 625 px/s, ending 40 px from the press.

@@ -1,14 +1,36 @@
-import type { Bounds } from '../bounds.js';
+import { clamp, sides, type Bounds } from '../bounds.js';
 import type { Deceleration } from '../deceleration.js';
 import type { Scheduler } from '../scheduler.js';
 import { listeners } from '../listeners.js';
 import type { Spring, SpringResult } from '../spring.js';
 import { gesture, type GestureEvents, type GestureTarget } from './gesture.js';
-import { rubberBand, unRubberBand } from './rubber-band.js';
+import { RESISTANCE, rubberBand } from './rubber-band.js';
 import { selectSnapPoint } from './snap.js';
 
 /** One of the two axes a draggable moves along. */
 type Axis = 'x' | 'y';
+
+/**
+ * How far past a bound an element was dragged, when the Rubber band draws it `drawn` past it,
+ * below `range`: the inverse of the Rubber band, x = drawn / (range - drawn), overflow =
+ * x · range / 0.55. An element drawn `range` past or more (which a spring can overshoot to)
+ * counts as drawn just short of it.
+ */
+const draggedPast = (drawn: number, range: number) => {
+  const d = Math.min(drawn, 0.99 * range);
+  return ((d / (range - d)) * range) / RESISTANCE;
+};
+
+/**
+ * The inverse of {@link rubberBand}: the dragged value that draws the element at `drawn`. A drag
+ * that picks up an element resting or caught past a bound starts from here, so it continues
+ * from where the element is, with no jump.
+ */
+const unRubberBand = (drawn: number, { min, max }: Required<Bounds>, range: number) => {
+  if (drawn > max) return max + draggedPast(drawn - max, range);
+  if (drawn < min) return min - draggedPast(min - drawn, range);
+  return drawn;
+};
 
 /** Options for {@link draggable}. Give `x`, `y` or both. */
 export interface DraggableOptions {
@@ -165,25 +187,23 @@ export function draggable(
   }: DraggableOptions,
 ): Draggable {
   const axes = (['x', 'y'] as const).flatMap((axis) => {
-    const s = axis === 'x' ? x : y;
-    if (!s) return [];
+    const spring = axis === 'x' ? x : y;
+    if (!spring) return [];
     const points = snapPoints[axis];
     const span = points?.length ? { min: Math.min(...points), max: Math.max(...points) } : {};
-    const { min = -Infinity, max = Infinity } = bounds[axis] ?? span;
-    const limits = { min, max };
+    const limits = sides(bounds[axis] ?? span);
     /** Where the element is drawn when dragged to `value`. */
-    const draw = (value: number) =>
-      range === false ? Math.min(max, Math.max(min, value)) : rubberBand(value, limits, range);
+    const drawnAt = (value: number) => (range === false ? clamp(value, limits) : rubberBand(value, limits, range));
     /** Where the element was dragged to, when drawn at `drawn`. */
-    const undraw = (drawn: number) => (range === false ? drawn : unRubberBand(drawn, limits, range));
+    const draggedTo = (drawn: number) => (range === false ? drawn : unRubberBand(drawn, limits, range));
     /** Lets go of this axis at `velocity`: off to a Snap point, or Coasting within the bounds. */
     const settle = (velocity: number) => {
-      if (!points?.length) return s.coast({ velocity, deceleration, bounds: limits });
-      const i = selectSnapPoint(points, s.value, velocity, { deceleration, flickVelocity });
-      return s.setTarget(points[i], { velocity });
+      if (!points?.length) return spring.coast({ velocity, deceleration, bounds: limits });
+      const i = selectSnapPoint(points, spring.value, velocity, { deceleration, flickVelocity });
+      return spring.setTarget(points[i], { velocity });
     };
     // `from`: where the Spring was at the press.
-    return [{ axis, spring: s, draw, undraw, settle, from: 0 }];
+    return [{ axis, spring, drawnAt, draggedTo, settle, from: 0 }];
   });
 
   const g = gesture(element, {
@@ -229,7 +249,7 @@ export function draggable(
   pass('dragStart');
   pass('drag', ({ offset }) => {
     held = true;
-    for (const a of axes) a.spring.jump(a.draw(a.undraw(a.from) + offset[a.axis]));
+    for (const a of axes) a.spring.jump(a.drawnAt(a.draggedTo(a.from) + offset[a.axis]));
   });
   pass('release', ({ velocity }) => letGo(velocity));
   // A tap that caught it lets go with no throw.

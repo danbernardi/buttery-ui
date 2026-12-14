@@ -22,6 +22,7 @@ export default defineConfig({
         'src/spring.ts': full,
         'src/source.ts': full,
         'src/listeners.ts': full,
+        'src/bounds.ts': full,
         'src/draw.ts': full,
         'src/settings.ts': full,
         'src/group.ts': full,

@@ -1,7 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { rubberBand } from './index.js';
-import { unRubberBand } from './rubber-band.js';
 
 /** A double between `min` and `max`, with no subnormals: no drag measures 1e-320 px. */
 const double = (min: number, max: number) =>
@@ -66,25 +65,5 @@ describe('rubberBand (property)', () => {
       }),
       { numRuns: 1000 },
     );
-  });
-});
-
-describe('unRubberBand (internal, property)', () => {
-  it('gives back the dragged value that draws the element where it is', () => {
-    fc.assert(
-      fc.property(bounds, range, double(-3000, 3000), (b, r, v) => {
-        // Only drags drawn short of 0.99 · range past a bound can be given back exactly.
-        const drawn = rubberBand(v, b, r);
-        fc.pre(drawn < b.max + 0.99 * r && drawn > b.min - 0.99 * r);
-        expect(rubberBand(unRubberBand(drawn, b, r), b, r)).toBeCloseTo(drawn, 6);
-      }),
-      { numRuns: 1000 },
-    );
-  });
-
-  it('counts an element drawn range past a bound or more, as a spring can overshoot, as just short of it', () => {
-    const b = { min: 0, max: 100 };
-    expect(rubberBand(unRubberBand(100 + 500, b, 200), b, 200)).toBeCloseTo(100 + 198, 6);
-    expect(rubberBand(unRubberBand(-500, b, 200), b, 200)).toBeCloseTo(-198, 6);
   });
 });
