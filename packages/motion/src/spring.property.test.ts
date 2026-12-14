@@ -1,0 +1,64 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { createTestScheduler, spring } from './index.js';
+
+const setting = fc.record({
+  stiffness: fc.double({ min: 1, max: 2000, noNaN: true }),
+  damping: fc.double({ min: 0.1, max: 200, noNaN: true }),
+  mass: fc.double({ min: 0.1, max: 10, noNaN: true }),
+});
+const position = fc.double({ min: -1000, max: 1000, noNaN: true });
+const velocity = fc.double({ min: -5000, max: 5000, noNaN: true });
+
+/** Seconds of virtual time in one tiny probe frame. */
+const PROBE_MS = 1e-3;
+/** Distance from the Target at which a Spring counts as at Rest (documented in spring.ts). */
+const REST_DELTA = 0.001;
+
+describe('Retarget (property)', () => {
+  it('keeps position and velocity continuous at any time, for any setting and Targets', () => {
+    fc.assert(
+      fc.property(
+        setting,
+        position,
+        position,
+        position,
+        fc.double({ min: 1, max: 1500, noNaN: true }),
+        fc.option(velocity, { nil: undefined }),
+        ({ stiffness, damping, mass }, initial, first, second, retargetAt, handoff) => {
+          const scheduler = createTestScheduler();
+          const s = spring(initial, { stiffness, damping, mass }, { scheduler });
+          s.setTarget(first);
+          scheduler.advance(retargetAt);
+
+          const before = { value: s.value, velocity: s.velocity };
+          s.setTarget(second, handoff === undefined ? {} : { velocity: handoff });
+          const after = { value: s.value, velocity: s.velocity };
+
+          const scale = Math.max(1, Math.abs(initial), Math.abs(first), Math.abs(second));
+          // No jump in position, and no jump in velocity unless one was handed off.
+          expect(Math.abs(after.value - before.value)).toBeLessThanOrEqual(1e-9 * scale);
+          const v = handoff ?? before.velocity;
+          expect(Math.abs(after.velocity - v)).toBeLessThanOrEqual(1e-9 * Math.max(scale, Math.abs(v)));
+
+          // And the new curve leaves from there: one tiny frame later it has moved by about
+          // velocity × time, within what the spring's largest possible acceleration allows.
+          scheduler.frame(PROBE_MS);
+          const dt = PROBE_MS / 1000;
+          const accel = (stiffness * Math.abs(after.value - second) + damping * Math.abs(after.velocity)) / mass;
+          const moved = s.value - after.value;
+          const slack = 1e-9 * Math.max(scale, Math.abs(v));
+          if (scheduler.pendingFrames === 0) {
+            // It came to Rest in that frame: the only jump allowed is the settle onto the Target.
+            expect(s.value).toBe(second);
+            expect(Math.abs(moved)).toBeLessThan(REST_DELTA + Math.abs(after.velocity * dt) + slack);
+            return;
+          }
+          expect(Math.abs(moved - after.velocity * dt)).toBeLessThanOrEqual(accel * dt * dt + slack);
+          expect(Math.abs(s.velocity - after.velocity)).toBeLessThanOrEqual(2 * accel * dt + slack);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});

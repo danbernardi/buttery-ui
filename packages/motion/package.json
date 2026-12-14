@@ -1,0 +1,44 @@
+{
+  "name": "@buttery-ui/motion",
+  "version": "0.0.0",
+  "description": "An interruptible spring engine: springs you can grab, and whose velocity you design with.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "test": "vitest",
+    "typecheck": "tsc -p tsconfig.json",
+    "size": "size-limit"
+  },
+  "size-limit": [
+    {
+      "name": "core (whole entry)",
+      "path": "dist/index.js",
+      "limit": "1 kB"
+    }
+  ],
+  "devDependencies": {
+    "@size-limit/preset-small-lib": "^14.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fast-check": "^4.11.0",
+    "size-limit": "^14.3.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
