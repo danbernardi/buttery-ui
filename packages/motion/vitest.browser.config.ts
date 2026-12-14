@@ -18,7 +18,7 @@ export default defineConfig({
     },
     coverage: {
       provider: 'v8',
-      include: ['src/gestures/gesture.ts', 'src/gestures/velocity.ts', 'src/gestures/draggable.ts'],
+      include: ['src/gestures/gesture.ts', 'src/gestures/velocity.ts', 'src/gestures/draggable.ts', 'src/layout/layout.ts'],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text'],
       // gesture() and draggable() are tested in the real browser only, and fully.
@@ -26,6 +26,7 @@ export default defineConfig({
         'src/gestures/gesture.ts': full,
         'src/gestures/velocity.ts': full,
         'src/gestures/draggable.ts': full,
+        'src/layout/layout.ts': full,
       },
     },
   },

@@ -13,7 +13,13 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/gestures/gesture.ts', 'src/gestures/velocity.ts', 'src/gestures/draggable.ts'],
+      exclude: [
+        'src/**/*.test.ts',
+        'src/gestures/gesture.ts',
+        'src/gestures/velocity.ts',
+        'src/gestures/draggable.ts',
+        'src/layout/layout.ts',
+      ],
       reporter: ['text'],
       // The spring math, the frame loop and drawing are fully covered, and must stay so.
       thresholds: {

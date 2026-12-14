@@ -1,0 +1,219 @@
+/// <reference lib="dom" />
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestScheduler } from '../index.js';
+import { layout, type LayoutOptions } from './index.js';
+
+const cleanups: (() => void)[] = [];
+
+afterEach(() => {
+  cleanups.splice(0).forEach((cleanup) => cleanup());
+});
+
+/** A 100×50 box at (100, 100) of the page, absolutely placed so a test can move it. */
+function box() {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:100px;top:100px;width:100px;height:50px;background:#ccc';
+  document.body.append(el);
+  cleanups.push(() => el.remove());
+  return el;
+}
+
+/** Animates `el`'s layout on a fresh test scheduler. */
+function setup(el: HTMLElement, options: Omit<LayoutOptions, 'scheduler'> = {}) {
+  const scheduler = createTestScheduler();
+  const l = layout(el, 'smooth', { scheduler, ...options });
+  cleanups.push(l.dispose);
+  return { scheduler, l };
+}
+
+/** Where `el` is on screen, transform included. */
+function seen(el: HTMLElement) {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return { left, top, width, height };
+}
+
+describe('layout', () => {
+  it('springs from where the element was to where it now is', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    el.style.top = '200px';
+    void l.play();
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+    scheduler.advance(100);
+    const mid = seen(el);
+    expect(mid.left).toBeGreaterThan(100);
+    expect(mid.left).toBeLessThan(300);
+    expect(mid.top).toBeGreaterThan(100);
+    expect(mid.top).toBeLessThan(200);
+    scheduler.advance(3000);
+    expect(seen(el)).toEqual({ left: 300, top: 200, width: 100, height: 50 });
+    expect(el.style.transform).toBe('');
+  });
+
+  it('springs from the old size to the new one', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.width = '200px';
+    el.style.height = '25px';
+    void l.play();
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+    scheduler.advance(100);
+    const mid = seen(el);
+    expect(mid.left).toBe(100);
+    expect(mid.width).toBeGreaterThan(100);
+    expect(mid.width).toBeLessThan(200);
+    expect(mid.height).toBeGreaterThan(25);
+    expect(mid.height).toBeLessThan(50);
+    scheduler.advance(3000);
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 200, height: 25 });
+  });
+
+  it('continues with no jump and the same velocity when the layout changes again mid-flight (a Shift)', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    el.style.width = '200px';
+    void l.play();
+    scheduler.advance(100);
+    const before = seen(el);
+    const velocity = l.offset.velocity;
+    expect(velocity.x).not.toBe(0);
+
+    l.snapshot();
+    el.style.left = '0px';
+    el.style.width = '50px';
+    void l.play();
+    expect(seen(el)).toEqual(before);
+    expect(l.offset.velocity).toEqual(velocity);
+    // Still heading right for a frame: the velocity it had carries on, then it turns for its new box.
+    scheduler.frame();
+    expect(seen(el).left).toBeGreaterThan(before.left);
+    scheduler.advance(3000);
+    expect(seen(el)).toEqual({ left: 0, top: 100, width: 50, height: 50 });
+  });
+
+  it("doesn't animate an element whose layout didn't change", () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    const starts: number[] = [];
+    l.offset.on('start', () => starts.push(scheduler.time));
+    l.snapshot();
+    el.style.left = '100.25px';
+    void l.play();
+    expect(starts).toEqual([]);
+    expect(el.style.transform).toBe('');
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('animates only the edges that moved, leaving one mid-flight on its course', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    void l.play();
+    scheduler.advance(100);
+    const x = l.offset.springs.x;
+    const course = { value: x.value, velocity: x.velocity, target: x.target };
+
+    l.snapshot();
+    el.style.top = '200px';
+    void l.play();
+    expect({ value: x.value, velocity: x.velocity, target: x.target }).toEqual(course);
+    expect(l.offset.springs.y.value).toBe(-100);
+  });
+
+  it('resolves { finished: true } at Rest in the new box, or { finished: false } when a later change interrupts it', async () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    const first = l.play();
+    scheduler.advance(100);
+    l.snapshot();
+    el.style.left = '0px';
+    const second = l.play();
+    expect(await first).toEqual({ finished: false });
+    scheduler.advance(3000);
+    expect(await second).toEqual({ finished: true });
+  });
+
+  it('resolves { finished: true } at once when nothing changed and nothing moves', async () => {
+    const { l } = setup(box());
+    l.snapshot();
+    expect(await l.play()).toEqual({ finished: true });
+  });
+
+  it('measures the box without the transform it draws', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    el.style.width = '200px';
+    void l.play();
+    scheduler.advance(100);
+    l.snapshot();
+    expect(l.box).toEqual({ left: 300, top: 100, width: 200, height: 50 });
+    expect(seen(el).left).toBeLessThan(300);
+  });
+
+  it('plays against the last measurement when there was no snapshot since', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    expect(l.box).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+    el.style.left = '300px';
+    void l.play();
+    expect(seen(el).left).toBe(100);
+    scheduler.advance(3000);
+    el.style.left = '200px';
+    void l.play();
+    expect(seen(el).left).toBe(300);
+  });
+
+  it('jumps to a size of zero, which no scale can draw from', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.width = '0px';
+    el.style.height = '0px';
+    el.style.left = '300px';
+    void l.play();
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 0, height: 0 });
+    scheduler.advance(3000);
+    expect(seen(el)).toEqual({ left: 300, top: 100, width: 0, height: 0 });
+  });
+
+  it('draws the element in its layout box once disposed, and stops', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    void l.play();
+    scheduler.advance(100);
+    l.dispose();
+    expect(seen(el).left).toBe(300);
+    expect(el.style.transform).toBe('');
+    expect(el.style.transformOrigin).toBe('');
+    scheduler.frame();
+    expect(scheduler.pendingFrames).toBe(0);
+    expect(el.style.transform).toBe('');
+  });
+
+  it('moves with the given setting', () => {
+    const run = (setting: 'snappy' | 'gentle') => {
+      const el = box();
+      const scheduler = createTestScheduler();
+      const l = layout(el, setting, { scheduler });
+      cleanups.push(l.dispose);
+      l.snapshot();
+      el.style.left = '300px';
+      void l.play();
+      scheduler.advance(150);
+      return seen(el).left;
+    };
+    expect(run('snappy')).toBeGreaterThan(run('gentle'));
+  });
+});
