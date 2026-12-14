@@ -34,13 +34,13 @@ export const decelerations: Readonly<Record<DecelerationName, number>> = {
 };
 
 /**
- * How fast velocity decays on a surface, per second: a Coast's velocity is `v · e^(-rate · t)`
+ * How quickly a Coast slows on a surface, per second: its velocity is `v · e^(-rate · t)`
  * with `t` in seconds, so it travels `v / rate` in all. In Reduced motion it is never slower
  * than `sticky`'s, so a released element doesn't travel far on its own.
  *
  * Internal: shared by {@link projection} and Coasts.
  */
-export function decayRate(deceleration: Deceleration = 'slippery', reduced: boolean): number {
+export function decelerationRate(deceleration: Deceleration = 'slippery', reduced: boolean): number {
   let kept = typeof deceleration === 'string' ? decelerations[deceleration] : deceleration;
   if (reduced) kept = Math.min(kept, decelerations.sticky);
   return -1000 * Math.log(kept);
@@ -63,5 +63,5 @@ export function decayRate(deceleration: Deceleration = 'slippery', reduced: bool
  * projection(0, 1000, 'sticky'); // ≈ 49.5
  */
 export function projection(position: number, velocity: number, deceleration?: Deceleration): number {
-  return position + velocity / decayRate(deceleration, isReducedMotion());
+  return position + velocity / decelerationRate(deceleration, isReducedMotion());
 }

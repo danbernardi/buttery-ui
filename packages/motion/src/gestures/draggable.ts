@@ -166,7 +166,8 @@ const together = (results: Promise<SpringResult>[]) =>
  *   promise of the move that settles it) and dispose of it.
  *
  * @example
- * // A window flung into any corner of a 600×400 area.
+ * // A window that docks in a corner of a 600×400 area: the one its Release heads for, or the
+ * // next one along for a Flick.
  * const pos = group({ x: 0, y: 0 });
  * draw(win, pos.springs, ({ x, y }) => ({ transform: `translate(${x.value}px, ${y.value}px)` }));
  * const drag = draggable(win, { ...pos.springs, snapPoints: { x: [0, 600], y: [0, 400] } });

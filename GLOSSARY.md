@@ -87,6 +87,10 @@ _Avoid_: Prediction, momentum target
 One of the positions a dragged element may come to **Rest** at.
 _Avoid_: Stop, detent, anchor
 
+**Flick**:
+A **Release** faster than the flick velocity, which advances at least one **Snap point** in its direction, even when its **Projection** lands back on the Snap point it started nearest to.
+_Avoid_: Swipe, fling
+
 **Rubber band**:
 Resistance applied when a drag goes past its allowed range, so the element follows less and less the further it goes.
 _Avoid_: Overscroll, elastic, overdrag

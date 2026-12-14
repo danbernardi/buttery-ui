@@ -1,4 +1,4 @@
-import { decayRate, type Deceleration } from './deceleration.js';
+import { decelerationRate, type Deceleration } from './deceleration.js';
 import { clamp, type Bounds } from './bounds.js';
 import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
@@ -258,7 +258,7 @@ export function spring(
   };
   /**
    * Sets the Rest thresholds of a spring move from how far it travels: the distance to the
-   * Target, plus how far its momentum alone would carry it (velocity over the undamped angular
+   * Target, plus how far its velocity alone would carry it (velocity over the undamped angular
    * frequency).
    */
   const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / Math.sqrt(physics.stiffness / (physics.mass ?? 1)));
@@ -387,7 +387,7 @@ export function spring(
       if (within !== x) return self.setTarget(within, { velocity: v });
       // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
       // its motion.
-      const r = decayRate(deceleration, reducedMotion !== 'keep' && isReducedMotion());
+      const r = decelerationRate(deceleration, reducedMotion !== 'keep' && isReducedMotion());
       const to = x + v / r;
       // Where it comes to Rest: at the bound it would cross, or at its Projection.
       const end = clamp(to, bounds);
