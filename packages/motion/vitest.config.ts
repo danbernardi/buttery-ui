@@ -17,6 +17,7 @@ export default defineConfig({
         'src/solver.ts': full,
         'src/scheduler.ts': full,
         'src/spring.ts': full,
+        'src/settings.ts': full,
       },
     },
   },

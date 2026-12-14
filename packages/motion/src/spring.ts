@@ -1,4 +1,5 @@
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
+import { toPhysics, type SpringSetting } from './settings.js';
 import { solveSpring, type Motion, type PhysicsSetting } from './solver.js';
 
 export type { PhysicsSetting };
@@ -41,12 +42,18 @@ const REST_SPEED = 0.01;
 /**
  * Creates a Spring at Rest at `initial`.
  *
+ * @param initial - The starting value, which is also the first Target.
+ * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
+ *   `{ stiffness, damping, mass }` (see {@link SpringSetting}). Defaults to `'smooth'`.
+ * @param options - Where frames come from, and Rest thresholds.
+ *
  * @example
- * const x = spring(0, { stiffness: 300, damping: 20 });
+ * const x = spring(0, 'snappy');
  * x.setTarget(100);
  */
-export function spring(initial: number, setting: PhysicsSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
+export function spring(initial: number, setting?: SpringSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
   const loop = loopFor(scheduler);
+  const physics = toPhysics(setting);
   // The current curve: it left `from` at time `t0` with velocity `v0`, heading for `target`.
   let from = initial;
   let target = initial;
@@ -56,7 +63,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
 
   const sample = (time: number): Motion => {
     if (!moving) return { position: target, velocity: 0 };
-    const { position, velocity } = solveSpring(setting, from - target, v0, Math.max(0, time - t0) / 1000);
+    const { position, velocity } = solveSpring(physics, from - target, v0, Math.max(0, time - t0) / 1000);
     return { position: target + position, velocity };
   };
 
