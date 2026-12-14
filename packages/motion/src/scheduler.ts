@@ -95,6 +95,15 @@ export interface TimeControl {
    * 0.25 is four times slower, 2 is twice as fast. Changing it mid-flight causes no jump.
    */
   timeScale: number;
+  /** Whether engine time is paused. */
+  readonly paused: boolean;
+  /**
+   * Freezes engine time: every Spring holds its position and velocity, and no frames are
+   * requested. Targets set while paused take effect on {@link TimeControl.resume}.
+   */
+  pause(): void;
+  /** Lets engine time run again from where it was paused; the time spent paused is skipped. */
+  resume(): void;
 }
 
 /**
@@ -138,6 +147,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   // The latest clock time seen; undefined before the first reading.
   let clock: number | undefined;
   let scale = 1;
+  let paused = false;
   let requested = false;
 
   const sync = (time: number) => {
@@ -155,13 +165,15 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
 
   const tick = (time: number) => {
     requested = false;
+    // A frame requested before a pause still arrives; it runs nothing and asks for no more.
+    if (paused) return;
     sync(time);
     for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
     if (jobs.size) request();
   };
 
   const request = () => {
-    if (!requested) {
+    if (!requested && !paused) {
       requested = true;
       scheduler.requestFrame(tick);
     }
@@ -187,6 +199,20 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     },
     set timeScale(next) {
       scale = next;
+    },
+    get paused() {
+      return paused;
+    },
+    pause() {
+      paused = true;
+    },
+    resume() {
+      if (paused) {
+        paused = false;
+        // Time spent paused is skipped: engine time picks up from where it stopped.
+        clock = scheduler.now();
+        if (jobs.size) request();
+      }
     },
   };
 }

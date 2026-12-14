@@ -65,3 +65,66 @@ describe('Time scale', () => {
     expect(timeControl(normal).timeScale).toBe(1);
   });
 });
+
+describe('pause', () => {
+  it('freezes every Spring, and resume continues from where it was', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(100);
+    scheduler.advance(100);
+    const before = { value: s.value, velocity: s.velocity };
+
+    time.pause();
+    expect(time.paused).toBe(true);
+    scheduler.advance(1000);
+    expect(s.value).toBe(before.value);
+    expect(s.velocity).toBe(before.velocity);
+    // A paused engine asks for no frames.
+    expect(scheduler.pendingFrames).toBe(0);
+
+    time.resume();
+    expect(time.paused).toBe(false);
+    scheduler.advance(100);
+    expect(s.value).toBeCloseTo(reference(200).value, 9);
+  });
+
+  it('holds a Target set while paused until resume', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    time.pause();
+    s.setTarget(100);
+    scheduler.advance(500);
+    expect(s.value).toBe(0);
+    expect(scheduler.pendingFrames).toBe(0);
+
+    time.resume();
+    scheduler.advance(100);
+    expect(s.value).toBeCloseTo(reference(100).value, 9);
+  });
+
+  it('asks for no frames on resume when nothing is moving', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    spring(0, wobbly, { scheduler }).setTarget(0);
+    time.pause();
+    time.resume();
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('does nothing when already in the state asked for', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    s.setTarget(100);
+    time.resume();
+    scheduler.advance(50);
+    time.pause();
+    time.pause();
+    scheduler.advance(500);
+    time.resume();
+    scheduler.advance(50);
+    expect(s.value).toBeCloseTo(reference(100).value, 9);
+  });
+});
