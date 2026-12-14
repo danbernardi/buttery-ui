@@ -1,3 +1,5 @@
+import { decayRate, type Deceleration } from './deceleration.js';
+import type { Bounds } from './gestures/rubber-band.js';
 import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
@@ -41,7 +43,27 @@ export interface SetTargetOptions {
   velocity?: number;
 }
 
-/** A number that moves toward its Target with damped spring physics. */
+/** Options for {@link Spring.coast}. */
+export interface CoastOptions {
+  /** Velocity to glide from, in units per second, as a Release reports it. Defaults to the current one. */
+  velocity?: number;
+  /**
+   * How quickly it slows: a Preset name or a raw rate (see {@link Deceleration}).
+   * Defaults to `'slippery'`.
+   */
+  deceleration?: Deceleration;
+  /**
+   * Where the glide must stay. At the moment it crosses a bound, the Spring becomes a spring
+   * move toward that bound, with its velocity at that instant and its own setting, as native
+   * scroll views do. A Coast that starts beyond a bound springs back to it at once.
+   */
+  bounds?: Bounds;
+}
+
+/**
+ * A number that moves toward its Target with damped spring physics, or Coasts on its velocity
+ * to a stop.
+ */
 export interface Spring {
   /** The current value, as of the current frame. */
   readonly value: number;
@@ -58,7 +80,7 @@ export interface Spring {
    *
    * @returns A promise that resolves `{ finished: true }` once the Spring comes to
    * Rest at this Target (right after the `rest` event), or `{ finished: false }` if a
-   * Retarget or a Jump interrupts it first. It resolves at once if there is nowhere to
+   * Retarget, a Coast or a Jump interrupts it first. It resolves at once if there is nowhere to
    * move, and it never rejects.
    *
    * In Reduced motion it moves with the `snappy` Preset instead, or Jumps to `target` and
@@ -69,6 +91,27 @@ export interface Spring {
    * if (finished) showNextStep();
    */
   setTarget(target: number, options?: SetTargetOptions): Promise<SpringResult>;
+  /**
+   * Glides on the current velocity (or `velocity`), slowing at a steady rate with no spring
+   * force, to Rest exactly at its Projection (see {@link projection}), which `target` reads
+   * meanwhile. A moving Spring continues from its current position and velocity.
+   *
+   * Events and the promise behave as for {@link Spring.setTarget}: `start` if it was at Rest,
+   * `retarget` (to the Projection) if it was moving, `change` every frame, `rest` at the stop.
+   * A later `setTarget`, Coast or Jump interrupts it; {@link Spring.shift} moves the glide and
+   * its stopping point together; {@link Spring.setSetting} applies only to the spring move at a
+   * bound.
+   *
+   * In Reduced motion it glides on the `sticky` Preset (or the given deceleration, if
+   * stickier), or Jumps to where it would stop, as the Spring's `reducedMotion` option says.
+   *
+   * @returns A promise that resolves `{ finished: true }` once it comes to Rest, or
+   * `{ finished: false }` if interrupted first. It never rejects.
+   *
+   * @example
+   * x.coast({ velocity: release.velocity, bounds: { min: 0, max: 400 } });
+   */
+  coast(options?: CoastOptions): Promise<SpringResult>;
   /**
    * Moves straight to `value` with zero velocity and no motion (a Jump), at Rest.
    * Fires `change` if the value changed, then `rest` if the Spring was moving; the
@@ -109,14 +152,17 @@ export interface SpringEvents {
    * velocity), and at once on a Jump, or on a Shift at Rest. Carries the new value and velocity.
    */
   change: Motion;
-  /** The Spring left Rest and started moving, from a `setTarget` call. */
+  /** The Spring left Rest and started moving, from a `setTarget` or `coast` call. */
   start: undefined;
   /**
-   * The Spring came to Rest: in the frame it settles at its Target (after that frame's
-   * `change`), or at once when a Jump stops it mid-flight.
+   * The Spring came to Rest: in the frame it settles at its Target, which ends a Coast too
+   * (after that frame's `change`), or at once when a Jump stops it mid-flight.
    */
   rest: undefined;
-  /** A moving Spring was given a new Target (a Retarget), fired from `setTarget`. */
+  /**
+   * A moving Spring was given a new Target (a Retarget), fired from `setTarget`, or from
+   * `coast` with the Projection as the new Target.
+   */
   retarget: RetargetEvent;
 }
 
@@ -131,7 +177,7 @@ export interface RetargetEvent {
 /** How the motion toward a Target ended. */
 export interface SpringResult {
   /**
-   * `true` if the Spring came to Rest at this Target; `false` if a Retarget or
+   * `true` if the Spring came to Rest at the end of this move; `false` if a Retarget, a Coast or
    * a Jump interrupted it first.
    */
   finished: boolean;
@@ -188,10 +234,28 @@ export function spring(
   let v0 = 0;
   let t0 = 0;
   let moving = false;
+  // A Coast's decay rate per second, or 0 in a spring move. In a Coast `target` is the
+  // Projection, and the displacement decays as d0·e^(-rate·t), so velocity is -rate times it.
+  let rate = 0;
+  // Where the current move comes to Rest: its Target, or the bound a Coast crosses at `crossAt`
+  // (Infinity if it never does).
+  let edge = initial;
+  let crossAt = Infinity;
   // Rest thresholds of the current move: it may come to Rest once within `restDistance` of the
   // Target and slower than `restSpeed`.
   let restDistance = 0;
   let restSpeed = 0;
+  /** Sets the Rest thresholds of a move that travels `travel`. */
+  const settleWithin = (travel: number) => {
+    restDistance = givenRestDistance ?? Math.max(REST_MIN, REST_FRACTION * travel);
+    restSpeed = givenRestSpeed ?? REST_SPEED_RATIO * restDistance;
+  };
+  /**
+   * Sets the Rest thresholds of a spring move from how far it travels: the distance to the
+   * Target, plus how far its momentum alone would carry it (velocity over the undamped angular
+   * frequency).
+   */
+  const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / Math.sqrt(physics.stiffness / (physics.mass ?? 1)));
   // Resolves the promise of the Target being moved to, if any.
   let pending: ((result: SpringResult) => void) | undefined;
   /** Hands back the pending promise's resolver, leaving none pending. */
@@ -210,7 +274,24 @@ export function spring(
 
   const sample = (time: number): Motion => {
     if (!moving) return { value: target, velocity: 0 };
-    const { position, velocity } = solveSpring(physics, d0, v0, Math.max(0, time - t0) / 1000);
+    if (time >= crossAt) {
+      // The Coast crossed its bound: from that instant, a spring move toward the bound.
+      const d = d0 * Math.exp((rate * (t0 - crossAt)) / 1000);
+      v0 = -rate * d;
+      d0 = d + target - edge;
+      target = edge;
+      t0 = crossAt;
+      rate = 0;
+      crossAt = Infinity;
+      physics = physicsFor();
+      settleSpring();
+    }
+    const t = Math.max(0, time - t0) / 1000;
+    if (rate) {
+      const d = d0 * Math.exp(-rate * t);
+      return { value: target + d, velocity: -rate * d };
+    }
+    const { position, velocity } = solveSpring(physics, d0, v0, t);
     return { value: target + position, velocity };
   };
 
@@ -225,7 +306,32 @@ export function spring(
     d0 = motion.value - to;
     v0 = velocity ?? motion.velocity;
     t0 = time;
-    target = to;
+    edge = target = to;
+    rate = 0;
+    crossAt = Infinity;
+  };
+
+  /**
+   * Begins the move just set up, after the Spring was moving toward `previousTarget`: the
+   * events, and the promise of its end (see {@link Spring.setTarget}).
+   */
+  const begin = (previousTarget: number) => {
+    takePending()?.({ finished: false });
+    let resolve!: (result: SpringResult) => void;
+    const result = new Promise<SpringResult>((r) => (resolve = r));
+    // Pending before any listener runs, so a listener's own Retarget interrupts it.
+    pending = resolve;
+    if (moving) {
+      emit('retarget', { previousTarget, target });
+    } else if (d0 !== 0 || v0 !== 0) {
+      moving = true;
+      loop.start(step);
+      emit('start', undefined);
+    } else {
+      pending = undefined;
+      resolve({ finished: true });
+    }
+    return result;
   };
 
   const step: Job = (time) => {
@@ -235,6 +341,8 @@ export function spring(
     let arrived: typeof pending;
     if (Math.abs(motion.value - target) < restDistance && Math.abs(motion.velocity) < restSpeed) {
       moving = false;
+      // A Coast that settles just short of its bound rests at the bound.
+      target = edge;
       // Taken before any listener runs, so a listener's new Target gets a promise of its own.
       arrived = takePending();
     }
@@ -253,6 +361,8 @@ export function spring(
       return sample(loop.time()).velocity;
     },
     get target() {
+      // A Coast past its crossing time moves toward its bound, even before the next frame.
+      sample(loop.time());
       return target;
     },
     setTarget(next, { velocity } = {}) {
@@ -262,33 +372,37 @@ export function spring(
       }
       const previousTarget = target;
       restart(next, velocity);
-      // How far this move travels: the distance to the Target, plus how far its momentum alone
-      // would carry it (velocity over the undamped angular frequency).
-      const w0 = Math.sqrt(physics.stiffness / (physics.mass ?? 1));
-      restDistance =
-        givenRestDistance ?? Math.max(REST_MIN, REST_FRACTION * (Math.abs(d0) + Math.abs(v0) / w0));
-      restSpeed = givenRestSpeed ?? REST_SPEED_RATIO * restDistance;
-      takePending()?.({ finished: false });
-      let resolve!: (result: SpringResult) => void;
-      const result = new Promise<SpringResult>((r) => (resolve = r));
-      // Pending before any listener runs, so a listener's own Retarget interrupts it.
-      pending = resolve;
-      if (moving) {
-        emit('retarget', { previousTarget, target });
-      } else if (d0 !== 0 || v0 !== 0) {
-        moving = true;
-        loop.start(step);
-        emit('start', undefined);
-      } else {
-        pending = undefined;
-        resolve({ finished: true });
+      settleSpring();
+      return begin(previousTarget);
+    },
+    coast({ velocity, deceleration, bounds: { min = -Infinity, max = Infinity } = {} } = {}) {
+      const { value: x, velocity: current } = sample(loop.time());
+      const v = velocity ?? current;
+      // One that starts beyond a bound springs back to it at once.
+      if (x < min || x > max) return self.setTarget(Math.min(max, Math.max(min, x)), { velocity: v });
+      // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
+      // its motion.
+      const r = decayRate(deceleration, reducedMotion !== 'keep' && isReducedMotion());
+      const to = x + v / r;
+      // Where it comes to Rest: at the bound it would cross, or at its Projection.
+      const end = Math.min(max, Math.max(min, to));
+      if (reduced('instant')) {
+        self.jump(end);
+        return Promise.resolve({ finished: true });
       }
-      return result;
+      const previousTarget = target;
+      restart(to, v);
+      rate = r;
+      edge = end;
+      // It reaches the bound when d0·e^(-rate·t) = end - to.
+      if (end !== to) crossAt = t0 + (1000 * Math.log(d0 / (end - to))) / r;
+      settleWithin(Math.abs(d0));
+      return begin(previousTarget);
     },
     jump(value) {
       const wasMoving = moving;
       const changed = wasMoving || value !== target;
-      target = value;
+      edge = target = value;
       d0 = v0 = 0;
       // At Rest from now on; the loop drops this spring on its next frame.
       moving = false;
@@ -297,12 +411,14 @@ export function spring(
       if (wasMoving) emit('rest', undefined);
     },
     setSetting(next) {
-      // Not a new move: the Target and the move's Rest thresholds stay as they are.
+      // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
+      // keeps gliding, and uses the new setting only for a spring move at its bound.
       setting = next;
-      restart(target);
+      if (!rate) restart(target);
     },
     shift(delta) {
       target += delta;
+      edge += delta;
       // A moving Spring reports its new position on the next frame, as usual.
       if (!moving && delta !== 0) emit('change', { value: target, velocity: 0 });
     },

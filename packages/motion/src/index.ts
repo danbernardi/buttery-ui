@@ -5,6 +5,7 @@
  */
 export { spring } from './spring.js';
 export type {
+  CoastOptions,
   Motion,
   PhysicsSetting,
   RetargetEvent,
@@ -15,7 +16,7 @@ export type {
   SpringResult,
 } from './spring.js';
 export { group } from './group.js';
-export type { Group, GroupEvents, GroupOptions, GroupSetTargetOptions } from './group.js';
+export type { Group, GroupCoastOptions, GroupEvents, GroupOptions, GroupSetTargetOptions } from './group.js';
 export { animationFrameScheduler, createTestScheduler, timeControl } from './scheduler.js';
 export type { Scheduler, TestScheduler, TestSchedulerOptions, TimeControl } from './scheduler.js';
 export { draw, onFrame } from './draw.js';

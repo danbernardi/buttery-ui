@@ -1,4 +1,6 @@
 import { listeners } from './listeners.js';
+import type { Deceleration } from './deceleration.js';
+import type { Bounds } from './gestures/rubber-band.js';
 import type { SpringSetting } from './settings.js';
 import { spring, type Spring, type SpringOptions, type SpringResult } from './spring.js';
 
@@ -16,6 +18,19 @@ export interface GroupSetTargetOptions<K extends string> {
    * their current velocity.
    */
   velocity?: Partial<Record<K, number>>;
+}
+
+/** Options for {@link Group.coast}. */
+export interface GroupCoastOptions<K extends string> {
+  /**
+   * Velocity to glide from, per key, in units per second, as a Release reports it. Keys left
+   * out glide on their current velocity.
+   */
+  velocity?: Partial<Record<K, number>>;
+  /** How quickly every member slows (see {@link Deceleration}). Defaults to `'slippery'`. */
+  deceleration?: Deceleration;
+  /** Where each member must stay, per key (see {@link Spring.coast}). Keys left out are free. */
+  bounds?: Partial<Record<K, Bounds>>;
 }
 
 /** The events a {@link Group} emits. Neither carries a payload. */
@@ -62,6 +77,18 @@ export interface Group<K extends string> {
    * const { finished } = await box.setTarget({ x: 100, y: 40 });
    */
   setTarget(targets: Partial<Record<K, number>>, options?: GroupSetTargetOptions<K>): Promise<SpringResult>;
+  /**
+   * Coasts every member at once, each on its own velocity and within its own bounds, all on
+   * the same deceleration (see {@link Spring.coast}).
+   *
+   * @returns A promise that resolves `{ finished: true }` once the whole Group is at Rest
+   * after every member's Coast came to Rest, or `{ finished: false }` as soon as one member
+   * is interrupted. It never rejects.
+   *
+   * @example
+   * box.coast({ velocity: release.velocity, bounds: { x: { min: 0, max: 400 } } });
+   */
+  coast(options?: GroupCoastOptions<K>): Promise<SpringResult>;
   /**
    * Changes every member's setting at once, mid-flight, with no jump (see
    * {@link Spring.setSetting}). To change one member only, call it on that member.
@@ -113,6 +140,27 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
     return out;
   };
 
+  /**
+   * The promise of a Group move made of the members' `results`: `{ finished: false }` as soon
+   * as one of them is; otherwise, once all are in and the Group is at Rest, `finished()`.
+   */
+  const together = (results: Promise<SpringResult>[], finished: () => boolean) =>
+    new Promise<SpringResult>((resolve) => {
+      // How many results have yet to resolve: one more than there are, taken by the call below,
+      // so setting no key concludes too.
+      let unresolved = results.length + 1;
+      const oneResolved = () => {
+        if (--unresolved > 0) return;
+        if (!moving) return resolve({ finished: finished() });
+        const off = on('rest', () => {
+          off();
+          resolve({ finished: finished() });
+        });
+      };
+      for (const result of results) result.then(({ finished }) => (finished ? oneResolved() : resolve({ finished })));
+      oneResolved();
+    });
+
   return {
     springs,
     get value() {
@@ -126,24 +174,17 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
     },
     setTarget(targets, { velocity } = {}) {
       const set = keys.filter((key) => targets[key] !== undefined);
-      const results = set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] }));
-      return new Promise((resolve) => {
+      return together(
+        set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] })),
         // Once the Group is at Rest, it is `finished` if every key set still has its Target.
-        const conclude = () => resolve({ finished: set.every((key) => springs[key].target === targets[key]) });
-        // How many results have yet to resolve: one more than there are, taken by the call below,
-        // so setting no key concludes too.
-        let unresolved = results.length + 1;
-        const oneResolved = () => {
-          if (--unresolved > 0) return;
-          if (!moving) return conclude();
-          const off = on('rest', () => {
-            off();
-            conclude();
-          });
-        };
-        for (const result of results) result.then(({ finished }) => (finished ? oneResolved() : resolve({ finished })));
-        oneResolved();
-      });
+        () => set.every((key) => springs[key].target === targets[key]),
+      );
+    },
+    coast({ velocity, deceleration, bounds } = {}) {
+      return together(
+        keys.map((key) => springs[key].coast({ velocity: velocity?.[key], deceleration, bounds: bounds?.[key] })),
+        () => true,
+      );
     },
     setSetting(next) {
       for (const key of keys) springs[key].setSetting(next);
