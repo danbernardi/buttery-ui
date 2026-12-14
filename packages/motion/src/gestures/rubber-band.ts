@@ -1,10 +1,4 @@
-/** The range a value may move in. A side left out is unbounded. */
-export interface Bounds {
-  /** The lowest value. */
-  min?: number;
-  /** The highest value. */
-  max?: number;
-}
+import type { Bounds } from '../bounds.js';
 
 /** How hard a Rubber band pulls back: the fraction of movement followed just past a bound. */
 const RESISTANCE = 0.55;

@@ -1,5 +1,5 @@
 import { decayRate, type Deceleration } from './deceleration.js';
-import type { Bounds } from './gestures/rubber-band.js';
+import type { Bounds } from './bounds.js';
 import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';

@@ -1,6 +1,6 @@
 import { listeners } from './listeners.js';
 import type { Deceleration } from './deceleration.js';
-import type { Bounds } from './gestures/rubber-band.js';
+import type { Bounds } from './bounds.js';
 import type { SpringSetting } from './settings.js';
 import { spring, type Spring, type SpringOptions, type SpringResult } from './spring.js';
 

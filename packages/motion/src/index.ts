@@ -32,3 +32,4 @@ export { isReducedMotion, setReducedMotion } from './reduced.js';
 export type { MotionPreference, ReducedMotionBehavior, ReducedMotionSetting } from './reduced.js';
 export { decelerations, projection } from './deceleration.js';
 export type { Deceleration, DecelerationName } from './deceleration.js';
+export type { Bounds } from './bounds.js';

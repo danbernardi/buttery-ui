@@ -8,7 +8,7 @@ export type { Deceleration, DecelerationName } from '../deceleration.js';
 export { selectSnapPoint } from './snap.js';
 export type { SnapOptions } from './snap.js';
 export { rubberBand } from './rubber-band.js';
-export type { Bounds } from './rubber-band.js';
+export type { Bounds } from '../bounds.js';
 export { gesture } from './gesture.js';
 export type {
   Gesture,
