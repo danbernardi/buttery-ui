@@ -196,4 +196,18 @@ describe('step', () => {
     time.resume();
     expect(scheduler.pendingFrames).toBe(0);
   });
+
+  it('runs a full frame: Springs emit change and settle their promises', async () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const s = spring(0, wobbly, { scheduler });
+    const changes: number[] = [];
+    s.on('change', ({ value }) => changes.push(value));
+    time.pause();
+    const done = s.setTarget(100);
+    time.step();
+    expect(changes).toEqual([s.value]);
+    time.step(10_000);
+    await expect(done).resolves.toEqual({ finished: true });
+  });
 });
