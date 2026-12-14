@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { animationFrameScheduler, describeSetting, spring, type Scheduler, type Spring } from '@buttery-ui/motion';
+import { describeSetting, draw, spring, type Spring } from '@buttery-ui/motion';
 import { RACERS, TRACK, translateX } from './presetRaceLayout';
 
 export interface PresetRaceProps {
@@ -13,8 +13,8 @@ export interface PresetRaceProps {
  * …ms" sends them all back mid-flight, showing how each feel handles an Interruption.
  *
  * Built only on the public API of `@buttery-ui/motion`: each lane is one Spring created from a
- * Preset name, and its label is that Preset's `describeSetting()`. Nothing runs, and nothing
- * re-renders, while the dots are at Rest.
+ * Preset name and drawn with `draw`, and its label is that Preset's `describeSetting()`. Nothing
+ * runs, and nothing re-renders, while the dots are at Rest.
  */
 export function PresetRace({ retargetAfter = 150 }: PresetRaceProps) {
   const dots = useRef<(HTMLDivElement | null)[]>([]);
@@ -25,21 +25,16 @@ export function PresetRace({ retargetAfter = 150 }: PresetRaceProps) {
   useEffect(() => () => clearTimeout(pendingRetarget.current), []);
 
   useEffect(() => {
-    const draw = () => racers.forEach((s, i) => dots.current[i]?.style.setProperty('transform', translateX(s.value)));
-    // A temporary stand-in until the package has `draw()` (ADR 0001): after each engine frame,
-    // draw what it computed. Don't copy this as the pattern.
-    const scheduler: Scheduler = {
-      now: animationFrameScheduler.now,
-      requestFrame: (callback) =>
-        animationFrameScheduler.requestFrame((time) => {
-          callback(time);
-          draw();
-        }),
-    };
-    const racers = RACERS.map((preset) => spring(0, preset, { scheduler }));
-    draw();
+    const elements = dots.current.filter((dot) => dot !== null);
+    if (elements.length !== RACERS.length) return;
+    const racers = RACERS.map((preset) => spring(0, preset));
+    // Each dot is drawn from its Spring, at most once per frame, and only while it moves.
+    const stops = racers.map((s, i) => draw(elements[i], { s }, ({ s }) => ({ transform: translateX(s.value) })));
     setSprings(racers);
-    return () => racers.forEach((s) => s.jump(s.target));
+    return () => {
+      stops.forEach((stop) => stop());
+      racers.forEach((s) => s.jump(s.target));
+    };
   }, []);
 
   /** Gives every dot the same Target at once. */
@@ -61,10 +56,7 @@ export function PresetRace({ retargetAfter = 150 }: PresetRaceProps) {
 
   const reset = () => {
     clearTimeout(pendingRetarget.current);
-    springs?.forEach((s, i) => {
-      s.jump(0);
-      dots.current[i]?.style.setProperty('transform', translateX(0));
-    });
+    springs?.forEach((s) => s.jump(0));
   };
 
   return (

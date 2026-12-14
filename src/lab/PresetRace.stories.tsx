@@ -83,18 +83,24 @@ export const RetargetMidFlight: Story = {
   play: async ({ canvas, userEvent }) => {
     const dots = dotsOf(canvas);
     await userEvent.click(canvas.getByRole('button', { name: /retarget at 150ms/i }));
+    // The dots are still drawn at the start until the next frame: wait for them to set off.
+    while (dots.every((dot) => dot.style.transform === translateX(0))) await new Promise(requestAnimationFrame);
     const { paths } = await watchUntilAllAt(dots, 0);
     // Each dot got some way across before turning back.
     for (const path of paths) await expect(Math.max(...path)).toBeGreaterThan(TRACK / 20);
   },
 };
 
-/** Reset Jumps every dot back to the start with no motion, and cancels a pending Retarget. */
+/**
+ * Reset Jumps every dot back to the start with no motion (drawn on the next frame), and cancels
+ * a pending Retarget.
+ */
 export const ResetJumps: Story = {
   play: async ({ canvas, userEvent }) => {
     const dots = dotsOf(canvas);
     await userEvent.click(canvas.getByRole('button', { name: /retarget at/i }));
     await userEvent.click(canvas.getByRole('button', { name: 'Reset' }));
+    await new Promise(requestAnimationFrame);
     for (const dot of dots) await expect(dot.style.transform).toBe(translateX(0));
     await new Promise((resolve) => setTimeout(resolve, 400));
     for (const dot of dots) await expect(dot.style.transform).toBe(translateX(0));
