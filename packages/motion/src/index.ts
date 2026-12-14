@@ -15,6 +15,8 @@ export type {
   SpringResult,
 } from './spring.js';
 export { group } from './group.js';
-export type { Group, GroupOptions } from './group.js';
-export { animationFrameScheduler, createTestScheduler } from './scheduler.js';
-export type { Scheduler, TestScheduler, TestSchedulerOptions } from './scheduler.js';
+export type { Group, GroupEvents, GroupOptions, GroupSetTargetOptions } from './group.js';
+export { animationFrameScheduler, createTestScheduler, timeControl } from './scheduler.js';
+export type { Scheduler, TestScheduler, TestSchedulerOptions, TimeControl } from './scheduler.js';
+export { describeSetting, presets, toPhysics } from './settings.js';
+export type { DurationSetting, PresetName, SpringSetting } from './settings.js';
