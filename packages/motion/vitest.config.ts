@@ -19,6 +19,7 @@ export default defineConfig({
         'src/spring.ts': full,
         'src/source.ts': full,
         'src/draw.ts': full,
+        'src/settings.ts': full,
       },
     },
   },

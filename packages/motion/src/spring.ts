@@ -1,4 +1,5 @@
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
+import { toPhysics, type SpringSetting } from './settings.js';
 import { solveSpring, type PhysicsSetting } from './solver.js';
 import { moved } from './source.js';
 
@@ -8,6 +9,18 @@ export type { PhysicsSetting };
 export interface SpringOptions {
   /** Where frames and time come from. Defaults to {@link animationFrameScheduler}. */
   scheduler?: Scheduler;
+  /**
+   * Distance from the Target, in the value's own units, within which the Spring may come to
+   * Rest. By default it is relative to each move: 1/1000 of the distance travelled (counting the
+   * momentum it starts with), with a tiny absolute minimum, so pixel and 0→1 Springs alike stop
+   * when they visibly stop. Set it for unusual units.
+   */
+  restDistance?: number;
+  /**
+   * Speed, in units per second, below which the Spring may come to Rest (once it is also within
+   * the rest distance). Defaults to 10 × the rest distance in effect.
+   */
+  restSpeed?: number;
 }
 
 /** Options for {@link Spring.setTarget}. */
@@ -51,11 +64,12 @@ export interface Spring {
    */
   jump(value: number): void;
   /**
-   * Changes the physics setting. A moving Spring continues from its current
-   * position and velocity under the new setting, with no jump; it is not an
+   * Changes the setting: a Preset name, `{ duration, bounce }` or raw physics (see
+   * {@link SpringSetting}). A moving Spring continues from its current position and
+   * velocity under the new setting, with no jump; it is not an
    * Interruption, so no event fires and the pending `setTarget` promise stays pending.
    */
-  setSetting(setting: PhysicsSetting): void;
+  setSetting(setting: SpringSetting): void;
   /**
    * Moves the position and the Target by `delta` together, keeping velocity exactly
    * (a Shift): for a change of reference frame, such as a layout change, that must
@@ -119,20 +133,32 @@ export interface Motion {
   velocity: number;
 }
 
-/** Distance from the Target that counts as arrived, in the value's own units. */
-const REST_DELTA = 0.001;
-/** Speed that counts as stopped, in units per second. */
-const REST_SPEED = 0.01;
+/** The default rest distance, as a fraction of the distance a move travels. */
+const REST_FRACTION = 0.001;
+/** The smallest default rest distance, in the value's own units. */
+const REST_MIN = 1e-6;
+/** The default rest speed, in units per second, per unit of rest distance. */
+const REST_SPEED_RATIO = 10;
 
 /**
  * Creates a Spring at Rest at `initial`.
  *
+ * @param initial - The starting value, which is also the first Target.
+ * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
+ *   `{ stiffness, damping, mass }` (see {@link SpringSetting}). Defaults to `'smooth'`.
+ * @param options - Where frames come from, and Rest thresholds.
+ *
  * @example
- * const x = spring(0, { stiffness: 300, damping: 20 });
+ * const x = spring(0, 'snappy');
  * x.setTarget(100);
  */
-export function spring(initial: number, setting: PhysicsSetting, { scheduler = animationFrameScheduler }: SpringOptions = {}): Spring {
+export function spring(
+  initial: number,
+  setting?: SpringSetting,
+  { scheduler = animationFrameScheduler, restDistance, restSpeed }: SpringOptions = {},
+): Spring {
   const loop = loopFor(scheduler);
+  let physics = toPhysics(setting);
   // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
   // displacement from the Target, so a Shift moves only `target` and leaves the curve untouched.
   let d0 = 0;
@@ -140,6 +166,9 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
   let v0 = 0;
   let t0 = 0;
   let moving = false;
+  // Rest thresholds of the current move.
+  let restAt = 0;
+  let restBelow = 0;
   // Resolves the promise of the Target being moved to, if any.
   let pending: ((result: SpringResult) => void) | undefined;
   /** Hands back the pending promise's resolver, leaving none pending. */
@@ -158,7 +187,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
 
   const sample = (time: number): Motion => {
     if (!moving) return { value: target, velocity: 0 };
-    const { position, velocity } = solveSpring(setting, d0, v0, Math.max(0, time - t0) / 1000);
+    const { position, velocity } = solveSpring(physics, d0, v0, Math.max(0, time - t0) / 1000);
     return { value: target + position, velocity };
   };
 
@@ -167,7 +196,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
     if (!moving) return false;
     const motion = sample(time);
     let arrived: typeof pending;
-    if (Math.abs(motion.value - target) < REST_DELTA && Math.abs(motion.velocity) < REST_SPEED) {
+    if (Math.abs(motion.value - target) < restAt && Math.abs(motion.velocity) < restBelow) {
       moving = false;
       // Taken before any listener runs, so a listener's new Target gets a promise of its own.
       arrived = takePending();
@@ -196,6 +225,11 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       v0 = velocity ?? motion.velocity;
       t0 = time;
       target = next;
+      // How far this move travels: the distance to the Target, plus how far its momentum alone
+      // would carry it (velocity over the undamped angular frequency).
+      const w0 = Math.sqrt(physics.stiffness / (physics.mass ?? 1));
+      restAt = restDistance ?? Math.max(REST_MIN, REST_FRACTION * (Math.abs(d0) + Math.abs(v0) / w0));
+      restBelow = restSpeed ?? REST_SPEED_RATIO * restAt;
       takePending()?.({ finished: false });
       let resolve!: (result: SpringResult) => void;
       const result = new Promise<SpringResult>((r) => (resolve = r));
@@ -231,7 +265,7 @@ export function spring(initial: number, setting: PhysicsSetting, { scheduler = a
       d0 = motion.value - target;
       v0 = motion.velocity;
       t0 = time;
-      setting = next;
+      physics = toPhysics(next);
     },
     shift(delta) {
       target += delta;

@@ -19,3 +19,5 @@ export type { Scheduler, TestScheduler, TestSchedulerOptions, TimeControl } from
 export { draw, onFrame } from './draw.js';
 export type { Dispose, Drawable, Samples, Sources, Style } from './draw.js';
 export type { Source } from './source.js';
+export { describeSetting, presets, toPhysics } from './settings.js';
+export type { DurationSetting, PresetName, SpringSetting } from './settings.js';
