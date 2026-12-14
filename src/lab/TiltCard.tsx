@@ -11,7 +11,8 @@ export interface TiltCardProps {
 
 /**
  * The tilt card: press anywhere on the stage and move, and the card follows the pointer through
- * two Springs, leaning into its motion; let go and it flies back to the center, settling flat.
+ * two Springs, leaning into its motion; let go and it flies back to the center, settling flat,
+ * starting with the pointer's velocity (a Velocity handoff), so a fling carries on before it turns.
  * "Toss" sends it to the other side.
  *
  * Built only on the public API of `@buttery-ui/motion`: the lean is the `tilt` Effect of each
@@ -24,6 +25,8 @@ export function TiltCard({ setting = 'smooth', maxLean = 25 }: TiltCardProps) {
   const [axes, setAxes] = useState<{ x: Spring; y: Spring } | null>(null);
   /** Whether the pointer is pressed on the stage, so the card follows it. */
   const pressed = useRef(false);
+  /** The pointer's latest position (from the center of the stage) and velocity (px/s), and when. */
+  const pointer = useRef({ x: 0, y: 0, vx: 0, vy: 0, time: 0 });
 
   useEffect(() => {
     const card = cardRef.current;
@@ -61,17 +64,32 @@ export function TiltCard({ setting = 'smooth', maxLean = 25 }: TiltCardProps) {
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
     pressed.current = true;
-    sendTo(fromCenter(event));
+    const at = fromCenter(event);
+    pointer.current = { ...at, vx: 0, vy: 0, time: event.timeStamp };
+    sendTo(at);
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (pressed.current) sendTo(fromCenter(event));
+    if (!pressed.current) return;
+    const at = fromCenter(event);
+    const last = pointer.current;
+    const dt = (event.timeStamp - last.time) / 1000;
+    // Events in the same millisecond carry no usable velocity: keep the last one.
+    if (dt > 0) pointer.current = { ...at, vx: (at.x - last.x) / dt, vy: (at.y - last.y) / dt, time: event.timeStamp };
+    sendTo(at);
   };
 
-  /** On Release, the card flies back to the center. */
-  const release = () => {
+  /**
+   * On Release, the card flies back to the center, starting with the pointer's velocity (a
+   * Velocity handoff), so a fling carries on before it turns back. A pointer that stopped
+   * before letting go hands off nothing.
+   */
+  const release = (event: React.PointerEvent<HTMLDivElement>) => {
     pressed.current = false;
-    sendTo({ x: 0, y: 0 });
+    const { vx, vy, time } = pointer.current;
+    const still = event.timeStamp - time > 100;
+    axes?.x.setTarget(0, { velocity: still ? 0 : vx });
+    axes?.y.setTarget(0, { velocity: still ? 0 : vy });
   };
 
   const toss = () => sendTo({ x: axes && axes.x.target > 0 ? -TOSS : TOSS, y: 0 });

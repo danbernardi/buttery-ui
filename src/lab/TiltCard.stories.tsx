@@ -100,3 +100,35 @@ export const Drag: Story = {
     await expect(released[released.length - 1]).toEqual({ x: 0, y: 0, leanX: 0, leanY: 0 });
   },
 };
+
+/**
+ * Fling: press, sweep right fast, and let go while still moving. On Release the card is handed
+ * the pointer's velocity (a Velocity handoff), so it carries on past where it was let go before
+ * flying back to the center and settling flat.
+ */
+export const Fling: Story = {
+  play: async ({ canvas, userEvent }) => {
+    const card = canvas.getByRole('img', { name: 'Card' });
+    const stage = canvas.getByRole('application');
+    const { left, top, width, height } = stage.getBoundingClientRect();
+    const at = (dx: number) => ({ clientX: left + width / 2 + dx, clientY: top + height / 2 });
+    const frame = () => new Promise(requestAnimationFrame);
+
+    let releasedAt = 0;
+    const poses = await recordMotion(card, async () => {
+      await userEvent.pointer({ keys: '[MouseLeft>]', target: stage, coords: at(-100) });
+      // A quick sweep to the right: about 50px a frame, some 3000px/s.
+      for (const dx of [-50, 0]) {
+        await frame();
+        await userEvent.pointer({ target: stage, coords: at(dx) });
+      }
+      releasedAt = readPose(card.style.transform).x;
+      await userEvent.pointer({ keys: '[/MouseLeft]', target: stage, coords: at(0) });
+    });
+    const after = poses.slice(poses.findIndex((p) => p.x === releasedAt) + 1);
+    // It carried on to the right after it was let go…
+    await expect(Math.max(...after.map((p) => p.x))).toBeGreaterThan(releasedAt + 20);
+    // …then came back to the center, flat.
+    await expect(poses[poses.length - 1]).toEqual({ x: 0, y: 0, leanX: 0, leanY: 0 });
+  },
+};
