@@ -1,5 +1,13 @@
 import { spring, type PhysicsSetting, type Spring, type SpringOptions } from './spring.js';
 
+/** The events a {@link Group} emits; neither carries a payload. */
+export interface GroupEvents {
+  /** The Group left Rest: one of its members started moving while all were at Rest. */
+  start: undefined;
+  /** The Group came to Rest: the last moving member came to Rest. */
+  rest: undefined;
+}
+
 /** Options for {@link group}. */
 export type GroupOptions = SpringOptions;
 
@@ -14,6 +22,7 @@ export interface Group<K extends string> {
   /** Every member's Target, by key. */
   readonly target: Record<K, number>;
   setTarget(targets: Partial<Record<K, number>>, options?: GroupSetTargetOptions<K>): void;
+  on<E extends keyof GroupEvents>(event: E, listener: (payload: GroupEvents[E]) => void): () => void;
 }
 
 /** Options for {@link Group.setTarget}. */
@@ -29,7 +38,19 @@ export interface GroupSetTargetOptions<K extends string> {
 export function group<K extends string>(initial: Record<K, number>, setting: PhysicsSetting, options?: GroupOptions): Group<K> {
   const keys = Object.keys(initial) as K[];
   const springs = {} as Record<K, Spring>;
-  for (const key of keys) springs[key] = spring(initial[key], setting, options);
+  const listeners: { [E in keyof GroupEvents]?: Set<(payload: undefined) => void> } = {};
+  const emit = (event: keyof GroupEvents) => listeners[event]?.forEach((listener) => listener(undefined));
+  // How many members are moving; the Group is at Rest when none is. Members start at Rest.
+  let moving = 0;
+  for (const key of keys) {
+    const member = (springs[key] = spring(initial[key], setting, options));
+    member.on('start', () => {
+      if (!moving++) emit('start');
+    });
+    member.on('rest', () => {
+      if (!--moving) emit('rest');
+    });
+  }
   const read = (field: 'value' | 'velocity' | 'target') => {
     const out = {} as Record<K, number>;
     for (const key of keys) out[key] = springs[key][field];
@@ -52,6 +73,11 @@ export function group<K extends string>(initial: Record<K, number>, setting: Phy
         const next = targets[key];
         if (next !== undefined) springs[key].setTarget(next, { velocity: velocity[key] });
       }
+    },
+    on(event, listener) {
+      const set = (listeners[event] ??= new Set());
+      set.add(listener);
+      return () => set.delete(listener);
     },
   };
 }

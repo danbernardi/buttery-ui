@@ -62,3 +62,71 @@ describe('group.setTarget', () => {
     expect(g.springs.y.value).toBe(0);
   });
 });
+
+/** Runs frames until nothing is animating. */
+function settle(scheduler: ReturnType<typeof createTestScheduler>) {
+  for (let i = 0; i < 10_000 && scheduler.pendingFrames > 0; i++) scheduler.frame();
+}
+
+describe('group events', () => {
+  it('fires rest once, in the frame the last member comes to Rest', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    // y has stiffer physics, so it comes to Rest well before x.
+    g.springs.y.setSetting({ stiffness: 2000, damping: 90, mass: 1 });
+    const log: string[] = [];
+    g.springs.y.on('rest', () => log.push(`y rest at ${scheduler.time}`));
+    g.on('rest', () => log.push(`group rest at ${scheduler.time}, motion ${JSON.stringify([g.value, g.velocity])}`));
+    let xRestAt = NaN;
+    g.springs.x.on('rest', () => (xRestAt = scheduler.time));
+
+    g.setTarget({ x: 100, y: 100 });
+    settle(scheduler);
+
+    expect(log).toHaveLength(2);
+    expect(log[0]).toMatch(/^y rest/);
+    // Every member is at Rest at its Target by the time the Group's rest fires.
+    expect(log[1]).toBe(`group rest at ${xRestAt}, motion ${JSON.stringify([{ x: 100, y: 100 }, { x: 0, y: 0 }])}`);
+  });
+
+  it('fires start once, when the first member leaves Rest', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    let starts = 0;
+    g.on('start', () => starts++);
+
+    g.setTarget({ x: 100, y: 100 });
+    expect(starts).toBe(1);
+    scheduler.advance(50);
+    g.setTarget({ x: -100 });
+    expect(starts).toBe(1);
+    settle(scheduler);
+    g.springs.y.setTarget(0);
+    expect(starts).toBe(2);
+  });
+
+  it('counts a member moved on its own: the Group rests only once it does', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0, y: 0 }, wobbly, { scheduler });
+    let rests = 0;
+    g.on('rest', () => rests++);
+
+    g.setTarget({ x: 100 });
+    scheduler.advance(100);
+    g.springs.y.setTarget(50);
+    g.springs.x.jump(100);
+    expect(rests).toBe(0);
+    g.springs.y.jump(50);
+    expect(rests).toBe(1);
+  });
+
+  it('stops delivering once unsubscribed', () => {
+    const scheduler = createTestScheduler();
+    const g = group({ x: 0 }, wobbly, { scheduler });
+    let calls = 0;
+    const off = g.on('start', () => calls++);
+    off();
+    g.setTarget({ x: 1 });
+    expect(calls).toBe(0);
+  });
+});
