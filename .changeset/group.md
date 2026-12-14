@@ -10,5 +10,3 @@ Add `group(initial, setting?, options?)`: several named Springs (such as x, y, s
 - `group.springs.x` is a full Spring: it can be read, set or given its own physics, and the Group still tracks it.
 - `group.value`, `group.velocity` and `group.target` read every member by key.
 - New types: `Group`, `GroupEvents`, `GroupOptions`, `GroupSetTargetOptions`.
-
-The core size budget rises from 1.5 kB to 1.8 kB.

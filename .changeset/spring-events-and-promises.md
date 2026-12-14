@@ -9,5 +9,3 @@ Make Interruption observable and composable:
 - `spring.shift(delta)` moves the position and the Target by the same amount and keeps velocity exactly (a Shift), for changes of reference frame such as layout changes.
 - `spring.setSetting(setting)` changes the physics mid-flight, continuing from the current position and velocity with no jump.
 - New types: `SpringEvents`, `SpringResult`, `RetargetEvent`, `Motion`.
-
-The core size budget rises from 1 kB to 1.2 kB.
