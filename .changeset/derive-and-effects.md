@@ -9,4 +9,4 @@ Add two Effects built on it, each a few lines long so they read as examples:
 - `stretch(source, { max, speed })`: two scales, `along` and `across` the motion, whose product is always 1, so a moving element stretches without changing volume.
 - `tilt(source, { max, speed })`: an angle in degrees that leans with the source's velocity.
 
-Both are neutral at Rest (`1`/`1` and `0`). The core size limit is raised from 1.8 kB to 2.1 kB.
+Both are neutral at Rest (`1`/`1` and `0`). The core size budget rises from 2.1 kB to 2.4 kB.
