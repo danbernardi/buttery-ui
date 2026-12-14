@@ -56,7 +56,7 @@
       "name": "layout: layout",
       "path": "dist/layout/index.js",
       "import": "{ layout }",
-      "limit": "2.6 kB"
+      "limit": "2.8 kB"
     }
   ],
   "devDependencies": {

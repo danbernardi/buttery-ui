@@ -61,6 +61,10 @@ _Avoid_: Momentum transfer, inertia
 Turning a change in an element's measured position or size into spring motion from where it was to where it now is.
 _Avoid_: FLIP, auto-animate, magic move
 
+**Layout delta**:
+How far a **Layout animation** draws an element from its layout box: the difference in position and size, which springs to zero as the element reaches its box.
+_Avoid_: Offset, displacement, inverse
+
 **Presence**:
 An element staying on screen after it has been removed, until its exit motion reaches **Rest**.
 _Avoid_: Exit animation, unmount delay
