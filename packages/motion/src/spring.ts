@@ -3,11 +3,13 @@ import { solveSpring, type PhysicsSetting } from './solver.js';
 
 export type { PhysicsSetting };
 
+/** Options for {@link spring}. */
 export interface SpringOptions {
   /** Where frames and time come from. Defaults to {@link animationFrameScheduler}. */
   scheduler?: Scheduler;
 }
 
+/** Options for {@link Spring.setTarget}. */
 export interface SetTargetOptions {
   /**
    * Velocity to start from, in units per second, instead of the current one:
@@ -27,9 +29,25 @@ export interface Spring {
   /**
    * Sets a new Target. A moving Spring continues from its current position and
    * velocity (a Retarget), so there is never a jump in motion.
+   *
+   * Fires `start` if the Spring was at Rest and now moves, or `retarget` if it was
+   * already moving. Any earlier pending promise resolves `{ finished: false }`.
+   *
+   * @returns A promise that resolves `{ finished: true }` once the Spring comes to
+   * Rest at this Target (right after the `rest` event), or `{ finished: false }` if a
+   * Retarget or a Jump interrupts it first. It resolves at once if there is nowhere to
+   * move, and it never rejects.
+   *
+   * @example
+   * const { finished } = await x.setTarget(100);
+   * if (finished) showNextStep();
    */
   setTarget(target: number, options?: SetTargetOptions): Promise<SpringResult>;
-  /** Moves straight to `value` with zero velocity and no motion (a Jump), at Rest. */
+  /**
+   * Moves straight to `value` with zero velocity and no motion (a Jump), at Rest.
+   * Fires `change` if the value changed, then `rest` if the Spring was moving; the
+   * pending `setTarget` promise resolves `{ finished: false }`.
+   */
   jump(value: number): void;
   /**
    * Changes the physics setting. A moving Spring continues from its current
@@ -45,7 +63,10 @@ export interface Spring {
    */
   shift(delta: number): void;
   /**
-   * Subscribes `listener` to `event`. Returns a function that unsubscribes it.
+   * Subscribes `listener` to `event` (see {@link SpringEvents}). Listeners run
+   * synchronously, in the order they subscribed.
+   *
+   * @returns A function that unsubscribes `listener`; it gets no events after that.
    *
    * @example
    * const off = x.on('change', ({ value }) => console.log(value));
@@ -56,14 +77,28 @@ export interface Spring {
 
 /** The events a {@link Spring} emits, each with the payload its listeners receive. */
 export interface SpringEvents {
-  /** Every frame the Spring moves: its value and velocity in that frame. */
+  /**
+   * The value moved: every frame while moving (the last one at the Target, with zero
+   * velocity), and at once on a Jump, or on a Shift at Rest. Carries the new value and velocity.
+   */
   change: Motion;
-  /** The Spring left Rest and started moving. */
+  /** The Spring left Rest and started moving, from a `setTarget` call. */
   start: undefined;
-  /** The Spring came to Rest at its Target. */
+  /**
+   * The Spring came to Rest: in the frame it settles at its Target (after that frame's
+   * `change`), or at once when a Jump stops it mid-flight.
+   */
   rest: undefined;
-  /** A moving Spring was given a new Target (a Retarget). */
-  retarget: { previousTarget: number; target: number };
+  /** A moving Spring was given a new Target (a Retarget), fired from `setTarget`. */
+  retarget: RetargetEvent;
+}
+
+/** The payload of a Spring's `retarget` event. */
+export interface RetargetEvent {
+  /** The Target the Spring was moving toward when it was interrupted. */
+  previousTarget: number;
+  /** The new Target it now moves toward. */
+  target: number;
 }
 
 /** How the motion toward a Target ended. */
@@ -77,7 +112,9 @@ export interface SpringResult {
 
 /** A Spring's value and velocity (units per second) at one moment. */
 export interface Motion {
+  /** The value, in its own units. */
   value: number;
+  /** The velocity, in units per second. */
   velocity: number;
 }
 
