@@ -13,6 +13,11 @@ export const CENTER: Point = { x: WIDTH / 2, y: HEIGHT / 2 };
 export const MARGIN = 60;
 /** How far, at most, each of those Targets is nudged inward from its corner. */
 export const JITTER = 50;
+/**
+ * How far, at most, the second Target drifts back toward where the dot came from, on the axis
+ * it would otherwise share with the first Target, as a share of the frame's size on that axis.
+ */
+export const DRIFT = 0.4;
 
 /** A random number in [0, 1), like `Math.random`. */
 export type Random = () => number;
@@ -22,11 +27,12 @@ export type Random = () => number;
  * Retarget always forces a sharp turn while the dot is moving fast:
  *
  * 1. The corner diagonally opposite the dot, so it crosses the frame.
- * 2. That corner with one axis flipped (which one is random), so the path turns by more
- *    than 90°.
+ * 2. That corner with one axis flipped (which one is random), drifted back by up to `DRIFT`
+ *    on the other axis, so it isn't straight in line with the first. The drift only ever goes
+ *    back toward where the dot came from, so the path still turns by more than 90°.
  *
- * Each Target is nudged inward from its corner by up to `JITTER`, so repeated presses differ.
- * With `random` returning 0, from the center this is top right, then bottom right.
+ * Each Target is also nudged inward from its corner by up to `JITTER`, so repeated presses
+ * differ. With `random` returning 0, from the center this is top right, then bottom right.
  */
 export function retargetPair(from: Point, random: Random): [Point, Point] {
   const left = (r: number) => MARGIN + r * JITTER;
@@ -38,10 +44,13 @@ export function retargetPair(from: Point, random: Random): [Point, Point] {
   const goUp = from.y >= CENTER.y;
   const first = { x: goRight ? right(random()) : left(random()), y: goUp ? top(random()) : bottom(random()) };
 
+  // Back toward where the dot came from: left if it went right, down if it went up.
+  const driftX = (goRight ? -1 : 1) * random() * DRIFT * WIDTH;
+  const driftY = (goUp ? 1 : -1) * random() * DRIFT * HEIGHT;
   const flipX = random() >= 0.5;
   const second = flipX
-    ? { x: goRight ? left(random()) : right(random()), y: first.y }
-    : { x: first.x, y: goUp ? bottom(random()) : top(random()) };
+    ? { x: goRight ? left(random()) : right(random()), y: first.y + driftY }
+    : { x: first.x + driftX, y: goUp ? bottom(random()) : top(random()) };
   return [first, second];
 }
 

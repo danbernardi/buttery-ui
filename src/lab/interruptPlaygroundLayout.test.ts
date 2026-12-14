@@ -53,6 +53,16 @@ describe('retargetPair', () => {
     }
   });
 
+  it('does not always line the second Target up with the first', () => {
+    const random = seeded(3);
+    let offLine = 0;
+    for (let i = 0; i < 100; i++) {
+      const [first, second] = retargetPair(CENTER, random);
+      if (first.x !== second.x && first.y !== second.y) offLine++;
+    }
+    expect(offLine).toBeGreaterThan(80);
+  });
+
   it('is not a straight up-and-down when pressed again from where the last run ended', () => {
     const [, end] = retargetPair(CENTER, () => 0);
     const [first, second] = retargetPair(end, () => 0);
