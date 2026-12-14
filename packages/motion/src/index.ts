@@ -27,3 +27,5 @@ export { stretch, tilt } from './effects.js';
 export type { Stretch, StretchOptions, TiltOptions } from './effects.js';
 export { describeSetting, presets, toPhysics } from './settings.js';
 export type { DurationSetting, PresetName, SpringSetting } from './settings.js';
+export { isReducedMotion, setReducedMotion } from './reduced.js';
+export type { MotionPreference, ReducedMotionBehavior, ReducedMotionSetting } from './reduced.js';
