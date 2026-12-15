@@ -24,5 +24,4 @@ if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null && ! git ls-remote --
   git push origin "refs/tags/$tag"
 fi
 
-echo "Staged $tag. Run the fresh-agent review (docs/qa/fresh-agent-review.md), then approve it at"
-echo "https://www.npmjs.com/package/$name (Staged Packages) to release it."
+echo "Staged $tag. Approve it at https://www.npmjs.com/package/$name (Staged Packages) to release it."

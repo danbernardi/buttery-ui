@@ -44,7 +44,17 @@ jobs:
         run: pnpm motion:smoke
       - name: Size budget
         run: pnpm motion:size
+      # Read before the action versions them away. See docs/qa/fresh-agent-review.md for the tiers.
+      - name: Pick the fresh-agent review tier from the pending changesets
+        id: tier
+        run: |
+          if grep -qsE "^['\"]?@buttery-ui/motion['\"]?: *(minor|major)" .changeset/*.md; then
+            echo "tier=Full" >> "$GITHUB_OUTPUT"
+          else
+            echo "tier=Targeted or Skip" >> "$GITHUB_OUTPUT"
+          fi
       - uses: changesets/action@v1
+        id: changesets
         with:
           version: pnpm version-packages
           publish: pnpm release
@@ -52,3 +62,28 @@ jobs:
           commit: Version Packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # One comment per Version Packages PR, edited in place as more changesets land on main.
+      - name: Post the fresh-agent review checklist on the Version Packages PR
+        if: steps.changesets.outputs.pullRequestNumber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.changesets.outputs.pullRequestNumber }}
+          TIER: ${{ steps.tier.outputs.tier }}
+          GUIDE: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/qa/fresh-agent-review.md
+        run: |
+          gh pr comment "$PR" --edit-last --create-if-none --body "$(cat <<BODY
+          ## Fresh-agent review: $TIER
+
+          Merging this PR stages the release on npm. Before approving it there, run the [fresh-agent review]($GUIDE) at the tier below.
+
+          - **Full** when any changeset is minor or major (public API, behavior or README changed).
+          - **Targeted** when patches change public behavior or the docs: check only those changes.
+          - **Skip** when patches have no public effect (internal refactors, performance, size).
+
+          This release: **$TIER**. With only patches, decide Targeted or Skip from the changelog in this PR.
+
+          - [ ] Review run (or skipped, with the reason) and linked here
+          - [ ] Every reported bug is app-side or filed in Linear, every gap in the docs fixed or filed
+          - [ ] Staged version approved on npm
+          BODY
+          )"

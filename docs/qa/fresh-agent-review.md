@@ -1,14 +1,32 @@
 # Fresh-agent review
 
-A QA step for every release of `@buttery-ui/motion`. LLMs are the library's primary consumer, so
-the release is checked the way one meets it: a fresh agent session that knows nothing about the
-library builds with it, using only what ships in the package (the README and the TSDoc in `src`
-and `dist`).
+A QA step for releases of `@buttery-ui/motion`. LLMs are the library's primary consumer, so a
+release is checked the way one meets it: a fresh agent session that knows nothing about the library
+builds with it, using only what ships in the package (the README and the TSDoc in `src` and `dist`).
 
 ## When
 
-Before approving a staged release. `scripts/stage-release.sh` stages the version privately on npm,
-and it stays private until a maintainer approves it. Run this review in between.
+Once per release, not per PR. Implementing tickets (with `/implement`, `/implement-spec` or by
+hand) ends with a code review on each branch, as before.
+
+1. PRs that change the package add a changeset. Work that doesn't touch the package (recipes,
+   Storybook, the docs site) adds none, so it never reaches this step.
+2. On main, Changesets opens or updates the "Version Packages" PR. The release workflow posts a
+   comment on it with this checklist and the tier, picked from the pending changesets.
+3. Merging that PR stages the version privately on npm. It stays private until a maintainer
+   approves it.
+4. Run the review at its tier between staging and approving.
+
+## Tiers
+
+| The release contains | Tier | What to run |
+| --- | --- | --- |
+| A minor or major changeset: new or changed public API, behavior or README | **Full** | Every step below: a new app and a review of the whole library |
+| Patches that change public behavior or the docs | **Targeted** | Steps 1, 2 and 5, then a fresh session that checks only the changed APIs from the README and TSDoc, and step 4 if it applies |
+| Patches with no public effect: internal refactors, performance, size | **Skip** | Nothing. The CI fresh-install smoke test (`pnpm motion:smoke`) covers it. Note the reason on the Version Packages PR |
+
+The workflow can only tell minor from patch. With only patches, choose Targeted or Skip from the
+changelog in the Version Packages PR.
 
 ## Steps
 
@@ -23,7 +41,7 @@ and it stays private until a maintainer approves it. Run this review in between.
 
 4. If the release fixes problems found by an earlier review, also ask it to remove the workarounds
    that review's app needed, and confirm the demos still behave.
-5. Save the review outside the repo and link it from the release ticket.
+5. Save the review outside the repo and link it from the Version Packages PR.
 
 ## Passing
 
