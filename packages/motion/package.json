@@ -14,6 +14,10 @@
       "types": "./dist/gestures/index.d.ts",
       "import": "./dist/gestures/index.js"
     },
+    "./layout": {
+      "types": "./dist/layout/index.d.ts",
+      "import": "./dist/layout/index.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
@@ -41,6 +45,18 @@
       "name": "gestures (whole entry)",
       "path": "dist/gestures/index.js",
       "limit": "1.9 kB"
+    },
+    {
+      "name": "layout: autoSize",
+      "path": "dist/layout/index.js",
+      "import": "{ autoSize }",
+      "limit": "2.1 kB"
+    },
+    {
+      "name": "layout: layout",
+      "path": "dist/layout/index.js",
+      "import": "{ layout }",
+      "limit": "2.8 kB"
     }
   ],
   "devDependencies": {
