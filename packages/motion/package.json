@@ -1,8 +1,25 @@
 {
   "name": "@buttery-ui/motion",
   "version": "0.0.0",
-  "description": "An interruptible spring engine: springs you can grab, and whose velocity you design with.",
+  "description": "An interruptible spring engine: springs you can Catch, and whose velocity you design with.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danbernardi/buttery-ui.git",
+    "directory": "packages/motion"
+  },
+  "homepage": "https://github.com/danbernardi/buttery-ui/tree/main/packages/motion#readme",
+  "bugs": "https://github.com/danbernardi/buttery-ui/issues",
+  "keywords": [
+    "spring",
+    "animation",
+    "motion",
+    "physics",
+    "interruptible",
+    "gesture",
+    "drag",
+    "layout-animation"
+  ],
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -23,7 +40,10 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "CHANGELOG.md"
   ],
   "publishConfig": {
     "access": "public"
@@ -33,7 +53,8 @@
     "test": "vitest",
     "typecheck": "tsc -p tsconfig.json",
     "size": "size-limit",
-    "test:browser": "vitest --config vitest.browser.config.ts"
+    "test:browser": "vitest --config vitest.browser.config.ts",
+    "smoke": "./smoke/run.sh"
   },
   "size-limit": [
     {

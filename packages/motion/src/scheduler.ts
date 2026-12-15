@@ -38,6 +38,7 @@ export interface TestScheduler extends Scheduler {
   advance(ms: number): void;
 }
 
+/** Options for {@link createTestScheduler}. */
 export interface TestSchedulerOptions {
   /** Milliseconds between frames. Defaults to 1000 / 60. */
   frameDuration?: number;

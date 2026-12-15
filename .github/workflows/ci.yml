@@ -33,3 +33,5 @@ jobs:
         run: pnpm motion:build
       - name: Size budget
         run: pnpm motion:size
+      - name: Fresh install (pack, install the tarball in a new project, run a spring with draw())
+        run: pnpm motion:smoke

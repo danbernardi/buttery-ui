@@ -15,6 +15,7 @@
     "motion:test": "pnpm --filter @buttery-ui/motion test --run --coverage",
     "motion:test:browser": "pnpm --filter @buttery-ui/motion test:browser --run --coverage",
     "motion:size": "pnpm --filter @buttery-ui/motion size",
+    "motion:smoke": "pnpm --filter @buttery-ui/motion smoke",
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release": "pnpm motion:build && changeset publish"

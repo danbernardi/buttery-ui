@@ -1,0 +1,133 @@
+# @buttery-ui/motion
+
+An interruptible spring engine: springs you can Catch, and whose velocity you design with.
+
+Every motion is a **Spring**, a number whose position and velocity are known at every instant. So any motion can be interrupted mid-flight (retargeted, caught, thrown, shifted) without a jump. It is framework-agnostic: you connect Springs to elements with `draw()`, outside any framework's render cycle.
+
+- Zero runtime dependencies, ES modules with type declarations
+- No import side effects, and no browser globals touched at import: safe in server rendering
+- Three entry points, each within a size budget checked in CI
+
+> **0.x:** the API may still change between minor versions. Each change is listed in the [changelog](./CHANGELOG.md).
+
+## Install
+
+```sh
+npm install @buttery-ui/motion
+# or: pnpm add @buttery-ui/motion / yarn add @buttery-ui/motion
+```
+
+| Entry point                   | What it holds                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------------- |
+| `@buttery-ui/motion`          | Springs, Groups, `draw()`, Derived values, Effects, Presets, Reduced motion, Time scale |
+| `@buttery-ui/motion/gestures` | `gesture()`, `draggable()`, Snap points, Rubber band, Projection                       |
+| `@buttery-ui/motion/layout`   | `autoSize()` and `layout()`: Springs that follow an element's measured layout          |
+
+## Concepts
+
+- **Spring**: a value that moves toward its **Target** with damped spring physics, or **Coasts** on its velocity until it stops. It comes to **Rest** when it is close enough to stopped, in both position and speed.
+- **Retarget**: giving a moving Spring a new Target. It carries on from its current position and velocity, with no jump and no restart. Every **Interruption** works this way: a Retarget, a Coast, a **Jump** (straight to a value with zero velocity) or a **Catch** (a press that stops it under the pointer).
+- **Shift**: moving a Spring's position and Target by the same amount while keeping its velocity, so a change of reference frame, such as a layout change, causes no visible jump.
+- **Velocity handoff**: starting a Spring with velocity measured elsewhere, usually from a pointer **Release**, so motion continues instead of starting from a standstill.
+- **Preset**: a named setting described by how it feels: `'snappy'`, `'smooth'` (the default), `'bouncy'` and `'gentle'`. A setting can also be `{ duration, bounce }` or raw `{ stiffness, damping, mass }`.
+- **Group**: several Springs that share one setting, are set together, and are at Rest only once all of them are.
+- **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity.
+- **Projection**: where a Coast with a given velocity comes to Rest. A Release uses it to choose a **Snap point**. A **Flick**, a Release faster than the flick velocity, always advances at least one Snap point.
+- **Layout animation**: turning a change in an element's measured position or size into spring motion. Its **Layout delta** is how far the element is drawn from its layout box, which springs to zero.
+- **Reduced motion**: following the OS setting by default, Springs settle with no overshoot and velocity-driven Effects switch off.
+- **Time scale**: how fast engine time passes, used to slow down, pause or step through motion.
+
+Promises such as `setTarget()` resolve `{ finished: true }` at Rest, or `{ finished: false }` when interrupted. They never reject.
+
+## Examples
+
+### `@buttery-ui/motion`: a spring, drawn
+
+```ts
+import { derive, draw, spring } from '@buttery-ui/motion';
+
+const x = spring(0, 'snappy');
+const fade = derive({ x }, ({ x }) => 1 - Math.min(Math.abs(x.velocity) / 4000, 0.5));
+
+const stop = draw(card, { x, fade }, ({ x, fade }) => ({
+  transform: `translateX(${x.value}px)`,
+  opacity: fade.value,
+}));
+
+button.onclick = async () => {
+  // Click again mid-flight: it Retargets from where it is, at the speed it has.
+  const { finished } = await x.setTarget(x.target === 0 ? 300 : 0);
+  if (finished) console.log('at Rest');
+};
+```
+
+`draw()` writes at most once per frame, and only the properties that changed. Call `stop()` to release everything. For canvas, SVG attributes or anything else, use `onFrame()`.
+
+### `@buttery-ui/motion/gestures`: drag, throw, Snap points
+
+```ts
+import { draw, group } from '@buttery-ui/motion';
+import { draggable } from '@buttery-ui/motion/gestures';
+
+// A window that docks in a corner of a 600×400 area: the one its Release heads for,
+// or the next one along for a Flick. Press it mid-flight to Catch it.
+const pos = group({ x: 0, y: 0 }, 'bouncy');
+draw(win, pos.springs, ({ x, y }) => ({ transform: `translate(${x.value}px, ${y.value}px)` }));
+const drag = draggable(win, { ...pos.springs, snapPoints: { x: [0, 600], y: [0, 400] } });
+// Later: drag.dispose();
+```
+
+For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
+
+### `@buttery-ui/motion/layout`: follow measured layout
+
+```ts
+import { draw } from '@buttery-ui/motion';
+import { autoSize, layout } from '@buttery-ui/motion/layout';
+
+// A panel that springs open to its content's height, and back to 0.
+const size = autoSize(panel.firstElementChild as HTMLElement, 'snappy');
+draw(panel, { height: size.height }, ({ height }) => ({ height: `${height.value}px` }));
+toggle.onclick = () => (size.expanded ? size.collapse() : size.expand());
+
+// A card that springs from where it was to where a DOM change put it.
+const item = layout(card);
+item.snapshot();
+list.prepend(newCard);
+item.play(); // a change while it still moves is a Shift: no jump
+```
+
+### Testing without real time
+
+Every Spring takes a `scheduler`. `createTestScheduler()` moves only when you advance it, in virtual time, and runs in plain Node with no DOM:
+
+```ts
+import { createTestScheduler, spring } from '@buttery-ui/motion';
+
+const scheduler = createTestScheduler();
+const x = spring(0, 'smooth', { scheduler });
+const toRest = x.setTarget(100);
+scheduler.advance(1000);
+await toRest; // { finished: true }, x.value === 100
+```
+
+## Size
+
+Minified and brotlied, with all dependencies (there are none), measured by [size-limit](https://github.com/ai/size-limit) in CI against each budget. A build over budget fails.
+
+| Import                                                   | Size    | Budget |
+| -------------------------------------------------------- | ------- | ------ |
+| `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 1.88 kB | 1.9 kB |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 2.70 kB | 2.8 kB |
+
+Each layout size includes the core it builds on. A bundler that tree-shakes ships only what you import.
+
+## Docs in your editor
+
+Every public export has TSDoc, with examples, so editors and coding agents can explain the API inline.
+
+## License
+
+MIT
