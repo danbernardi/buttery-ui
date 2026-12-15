@@ -46,4 +46,4 @@ First picks for the portal once the engine lands: a, b, c, d, e, f, h, i, k, l, 
 
 ## Form-control micro-interactions [existing]
 
-Checkbox, RadioGroup, Input, Button. Keep them, but give them less prominence in the portal than the demos above.
+Checkbox, RadioGroup, Button. Keep them, but give them less prominence in the portal than the demos above.
