@@ -58,11 +58,15 @@ Starting a **Spring** with velocity measured elsewhere, usually from a **Release
 _Avoid_: Momentum transfer, inertia
 
 **Layout animation**:
-Turning a change in an element's measured position or size into spring motion from where it was to where it now is.
+Turning a change in an element's **Layout box** into spring motion from where it was to where it now is.
 _Avoid_: FLIP, auto-animate, magic move
 
+**Layout box**:
+An element's position and size within its scroll containers, so scrolling the page or a container it sits in doesn't change it. A change in Layout box is what a **Layout animation** animates.
+_Avoid_: Bounding box, rect, viewport position
+
 **Layout delta**:
-How far a **Layout animation** draws an element from its layout box: the difference in position and size, which springs to zero as the element reaches its box.
+How far a **Layout animation** draws an element from its **Layout box**: the difference in position and size, which springs to zero as the element reaches its box.
 _Avoid_: Offset, displacement, inverse
 
 **Presence**:

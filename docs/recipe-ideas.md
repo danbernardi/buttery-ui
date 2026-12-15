@@ -29,6 +29,7 @@ First picks for the portal once the engine lands: a, b, c, d, e, f, h, i, k, l, 
 - **h. Slider** [existing], **Switch** [existing]: stretch.
 - **i. Tilt cards**: a card tilts with drag velocity and settles flat.
 - **j. Cursor follower**: a blob that stretches along its direction of travel.
+  - Needs stretch along a 2D velocity: `stretch()` follows one source, so derive the speed vector's length and angle from the x and y Springs, then rotate into the direction of travel, stretch, and rotate back. The 0.1.0 fresh-agent review built this for a thrown ball. Keep it a recipe for now; promote it to a third Effect (ADR 0002 allows two sources) only if more recipes need it.
 
 ## Derived values and many springs
 
@@ -45,4 +46,4 @@ First picks for the portal once the engine lands: a, b, c, d, e, f, h, i, k, l, 
 
 ## Form-control micro-interactions [existing]
 
-Checkbox, RadioGroup, Input, Button. Keep them, but give them less prominence in the portal than the demos above.
+Checkbox, RadioGroup, Button. Keep them, but give them less prominence in the portal than the demos above.
