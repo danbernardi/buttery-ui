@@ -8,9 +8,13 @@ export type LayoutOptions = GroupOptions;
 
 /** An element's measured layout box, in px, in viewport coordinates and without its transform. */
 export interface Box {
+  /** Distance from the viewport's left edge to the box's left edge, in px. */
   left: number;
+  /** Distance from the viewport's top edge to the box's top edge, in px. */
   top: number;
+  /** The box's width, in px. */
   width: number;
+  /** The box's height, in px. */
   height: number;
 }
 
