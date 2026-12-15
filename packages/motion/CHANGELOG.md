@@ -1,0 +1,105 @@
+# @buttery-ui/motion
+
+## 0.1.0
+
+### Minor Changes
+
+- 9f3498c: Add `autoSize(element, setting?, options?)`, from the new `@buttery-ui/motion/layout` entry: Springs whose Target is an element's measured size, so a container can animate to the size of its content (an accordion panel, a dropzone). Measure an inner element that keeps its natural size, and draw the Springs onto the outer one.
+  
+  - It returns a `height` Spring, or `width`, or both, as `axis` (`'height'` by default, `'width'` or `'both'`) says, starting at Rest at the element's layout size (`offsetHeight` / `offsetWidth`).
+  - Whenever the element resizes, at Rest or mid-flight, the Springs Retarget to its new size and continue from where they are, with no jump.
+  - `collapse()` springs to zero and stays there however the element resizes, and `expand()` springs back to its current size and follows it again. Both are Retargets, so either one reverses the other mid-flight with no jump. They return a promise resolving `{ finished: true }` once every Spring comes to Rest, or `{ finished: false }` if one is interrupted first (including by the element resizing on the way). `expanded` reads which one it is; start collapsed with `expanded: false`.
+  - `setting` (as for `spring()` and `layout()`) and the Springs' own options (`scheduler`, rest thresholds, `reducedMotion`) are passed to each Spring. `dispose()` stops observing the element and leaves the Springs usable.
+  
+  New types: `AutoSize`, `AutoSizeAxis`, `AutoSizeElement` (the part of an element it measures), `AutoSizeOptions` and `AutoSizeSprings`.
+- 358aad3: Add Coasts: `spring.coast({ velocity?, deceleration?, bounds? })` glides on the Spring's velocity (its current one by default) and slows at a steady rate, with no spring force, to Rest exactly at its Projection: the same point `projection()` gives, with the same deceleration Presets (`slippery` by default, `firm`, `sticky`) or a raw rate. During a Coast, `target` reads where it will stop: the Projection, clamped to the bounds.
+  
+  - Events and the `{ finished }` promise work as for `setTarget`: `start` from Rest, `retarget` (to that same point) when it interrupts a moving Spring, `change` every frame, `rest` at the stop. A later `setTarget`, Coast or Jump interrupts it and resolves `{ finished: false }`; a `setTarget` keeps its velocity.
+  - `bounds: { min?, max? }`: at the exact moment the Coast crosses a bound (solved in closed form), it becomes a spring move toward that bound, with its velocity at that instant and the Spring's own setting. A Coast that starts beyond a bound springs back to it at once.
+  - `shift()` moves the glide, its Projection and its crossing point together; `setSetting()` applies only to the spring move at a bound.
+  - Reduced motion, per Spring: `snappy` (the default) glides on `sticky`, `instant` Jumps to where it would stop, `keep` glides as usual.
+  - `group.coast({ velocity: { x, y }, deceleration?, bounds?: { x, y } })`: per-key velocity and bounds, one deceleration, and one `rest` once every member stops.
+  - New types: `CoastOptions`, `GroupCoastOptions`.
+- b745082: Add `derive(sources, fn)`: a Derived value computed from the `value` and `velocity` of named sources (Springs, other Derived values, any `Source`). It is recomputed lazily, at most once per frame in which a source moved, and never while they are still. Its `velocity` is the rate its value changed over the last frame, 0 while every source is still. Pass it to `draw`, `onFrame` or another `derive` like a Spring; `dispose()` releases it when its sources outlive it.
+  
+  Add two Effects built on it, each a few lines long so they read as examples:
+  
+  - `stretch(source, { max, speed })`: two scales, `along` and `across` the motion, whose product is always 1, so a moving element stretches without changing volume.
+  - `tilt(source, { max, speed })`: an angle in degrees that leans with the source's velocity.
+  
+  Both are neutral at Rest (`1`/`1` and `0`).
+- 021838c: Add `draggable(element, options)`, from `@buttery-ui/motion/gestures`: catch → follow → coast → snap in one call. It drives the Springs given for `x`, `y` or both; draw the element from them as usual.
+  
+  - Catch: pressing while a Spring moves stops it under the pointer (a Jump to where it is), so its pending promise resolves `{ finished: false }`.
+  - Follow: dragging moves the Springs with the pointer on their axes, with Rubber band past `bounds` (`rubberBand`: how far past a bound a drag can ever go, 200 px by default, or `false` to hold at the bounds). A drag that picks up an element past a bound continues from where it is, with no jump.
+  - Release with `snapPoints`: each axis springs to the Snap point `selectSnapPoint()` picks from its Projection, a flick faster than `flickVelocity` advancing at least one step, with the pointer's velocity handed to the Spring. An axis with Snap points and no bounds is bounded by its outermost Snap points.
+  - Release with none: each axis Coasts on the pointer's velocity within its bounds, and springs back to a bound it crosses.
+  - A tap that caught a moving element settles it as a still Release would; a tap on a resting element leaves it be. A cancelled gesture settles as a still Release.
+  - `deceleration` sets both how far a Coast glides and the Projection Snap points are picked from; Reduced motion shortens both, and leaves the drag itself unchanged. `threshold` and `scheduler` are passed to `gesture()`.
+  - It returns a `Draggable` (`on`, `dispose`) that emits the gesture's events, and `settle` right after the Release, tap or cancel that settles the Springs, carrying `result`: the promise of that move, `{ finished: true }` once every Spring comes to Rest, `{ finished: false }` as soon as one is interrupted (such as by a Catch, or a `setTarget` that captures a Coasting element). Its listeners run after the Springs have moved. New types: `Draggable`, `DraggableEvents`, `DraggableSettle`, `DraggableOptions`.
+  
+  The `Bounds` type is now exported from the core entry too, where `spring.coast()` uses it; the gestures entry still re-exports it.
+- 78bea47: Add `draw(element, sources, fn)`: connects an element to named Springs. `fn` receives each source's `value` and `velocity` and returns a style object, which is written to the element's inline style at once, then at most once per frame however many of its Springs moved, outside any framework's render cycle. Only properties that changed since the last write are written; CSS custom properties (`'--progress'`) keep their names, camelCase names are written as CSS names, and a property no longer returned (or returned as `undefined`) is removed. A Jump is drawn on the next frame.
+  
+  Add `onFrame(sources, fn)`: the raw escape hatch `draw` is built on, for canvas, SVG attributes or anything else. `fn` runs at once, then once per frame while any source moves.
+  
+  Both return one function that stops drawing and releases every subscription. Nothing runs while every source is at Rest.
+- 758d182: First public release, with the core, `@buttery-ui/motion/gestures` and `@buttery-ui/motion/layout`. The package now ships a README (install, the core concepts, an example per entry point and each entry point's size against its budget) and a LICENSE. Every public export and every member of its interfaces has TSDoc, so editors and coding agents can explain the API inline. Go-to-definition opens the TypeScript source.
+- e2915ad: Add the math behind gestures, as pure functions with one signature each.
+  
+  - `projection(position, velocity, deceleration?)`: the Projection, where a Coast from `position` with `velocity` (units per second) comes to Rest. Velocity slows at a steady rate, as in native scroll views. `deceleration` is a Preset name or the fraction of velocity kept every millisecond; `decelerations` lists the Presets: `slippery` (0.998, the default), `firm` (0.99) and `sticky` (0.98). In Reduced motion it uses `sticky` (or the given rate, if stickier), so a flick travels a shorter distance. Both `projection` and `decelerations` are exported from the core entry, and again from `@buttery-ui/motion/gestures`. New types: `Deceleration`, `DecelerationName`.
+  
+  A new entry point, `@buttery-ui/motion/gestures`, within a size budget of 1.9 kB, minified and brotlied, checked in CI:
+  
+  - `selectSnapPoint(points, position, velocity, options?)`: the index of the Snap point nearest to the Projection. A flick faster than `flickVelocity` (500 units/s by default) that would land back on the Snap point it started nearest to advances one step in its direction instead, staying put at the ends. Snap points may be in any order. New type: `SnapOptions`.
+  - `rubberBand(value, bounds, range)`: a dragged value with resistance past `bounds`, as native scroll views do. It is unchanged within bounds, continuous at them, always moves the same way as the drag, and never goes `range` past a bound. A side left out of `bounds` is free. New type: `Bounds`.
+- 48631a9: Add `gesture(element, options)`, from `@buttery-ui/motion/gestures`: a pointer gesture on an element along `x`, `y` or `both` (the default), with a movement `threshold` (5 px by default) that tells taps from drags. Subscribe with `on(event, listener)`; `dispose()` stops listening.
+  
+  - `press` when the pointer goes down, then `catch` if the press lands while one of the `springs` given in the options is moving (a Catch).
+  - `dragStart` once the pointer moves past the threshold, and `drag` on every move of a drag, with the offset since the press.
+  - `release` when the pointer lets go at the end of a drag (a Release), with the pointer's `velocity` (px/s, from the last 80 ms only, so a pointer held still before letting go reads zero) and the `projection` of the offset: where a Coast with that velocity would come to Rest, computed with `projection()` and the `deceleration` option (`slippery` by default).
+  - `tap` instead of `release` when the pointer lets go without having moved past the threshold, with where it let go and its offset.
+  - `cancel` when the browser takes the pointer over (for example to scroll), or when a single-axis gesture moves mostly along the other axis before a drag begins and is given up.
+  
+  Taps reach links and buttons inside the element; the element captures the pointer only once a drag begins, the click that ends a drag is swallowed, and native dragging of images and links inside is prevented.
+  
+  New types: `Gesture`, `GestureAxis`, `GestureElement` (the part of an element it listens on), `GestureEvents`, `GestureMove`, `GestureOptions`, `GesturePress`, `GestureRelease` and `Vector` (an amount along x and y: an offset or a velocity).
+- ca93e3f: Add `group(initial, setting?, options?)`: several named Springs (such as x, y, scale) that share one setting, are set together, and rest together.
+  
+  - `group.setTarget({ x, y })` moves only the keys given, with an optional per-key Velocity handoff (`{ velocity: { x } }`). It returns a promise that resolves `{ finished: true }` once the whole Group is at Rest, or `{ finished: false }` as soon as a member it set is interrupted. It never rejects.
+  - `group.on('start' | 'rest', listener)`: `rest` fires once per motion, when the last moving member comes to Rest.
+  - `group.setSetting(setting)` changes every member's setting mid-flight.
+  - `group.springs.x` is a full Spring: it can be read, set or given its own physics, and the Group still tracks it.
+  - `group.value`, `group.velocity` and `group.target` read every member by key.
+  - New types: `Group`, `GroupEvents`, `GroupOptions`, `GroupSetTargetOptions`.
+- 99369b6: Initial package: an ES module with type declarations, zero runtime dependencies and no import side effects, so it is safe to import in server rendering. The whole core entry fits a size budget of 2.9 kB, minified and brotlied, checked in CI.
+- 4516bfb: Add Layout animation in a new entry, `@buttery-ui/motion/layout`: `layout(element, setting?, options?)` snapshots an element's layout box, and after a DOM change `play()` draws it where it was and springs it to its new position and size. It is drawn through `draw()` with a `transform` (`translate` and `scale`) only while it is away from its box; the element's own inline `transform` is kept, composed while it moves and written back as it was at Rest.
+  
+  - A layout change while it is still moving is a Shift: its Layout delta moves by the change, keeping its velocity, so rapid reorders never jump.
+  - A size growing from zero springs from a scale of 0; a size shrinking to zero, which no scale can draw, is drawn at once (its position still springs). The scale never goes below 0, so a bouncy shrink never mirrors the element.
+  - An edge that didn't move is not animated, and one mid-flight keeps its course.
+  - `play()` resolves `{ finished: true }` at Rest in the new box, or `{ finished: false }` when a later change interrupts it. It never rejects.
+  - `delta` (its Layout delta) is the Group of `x`, `y`, `width` and `height` Springs behind it, for Effects or `setSetting` mid-flight; `box` is the last measured layout box; `dispose()` draws the element in its box and releases everything.
+  - New types: `Layout`, `LayoutElement`, `LayoutOptions`, `LayoutKey`, `Box`.
+- 063dd84: Add Reduced motion at the engine level.
+  
+  - `isReducedMotion()` reports whether it is in effect. By default it follows the OS `prefers-reduced-motion` preference, read live, so it reacts when the preference changes. The preference is read only when first needed, never at import, and is `false` where there is no browser.
+  - `setReducedMotion(setting)` sets it for the whole engine: `true` or `false` forces it on or off, `'system'` follows the OS again, and any `{ matches }` object (such as a `MediaQueryList`, or a fake in tests) can be followed instead.
+  - A new `reducedMotion` option on `spring()` and `group()` picks what each Spring does in Reduced motion: `'snappy'` (the default) moves with the `snappy` Preset, with no overshoot; `'instant'` Jumps straight to each Target, resolving `{ finished: true }` at once; `'keep'` moves as usual, for motion that is itself the content. It applies from each new Target, so a move already under way finishes as it started.
+  - `stretch` and `tilt` stay neutral (`1`/`1` and `0`) in Reduced motion, and turn neutral the moment it turns on, even mid-flight or while time is paused: a Derived value now also recomputes once when Reduced motion turns on or off.
+- 87c15d4: Springs are configurable by feel. `spring(initial, setting?, options?)` now takes any `SpringSetting`: a Preset name (`'snappy'`, `'smooth'`, `'bouncy'`, `'gentle'`), `{ duration, bounce }` (duration in seconds, bounce between -1 and 1), or `{ stiffness, damping, mass }`. The setting is optional and defaults to `'smooth'`, and `setSetting()` accepts the same three forms. `presets` lists the Presets in duration/bounce terms, `toPhysics()` converts any setting to raw physics, and `describeSetting()` converts any setting to its equivalent duration and bounce; the two round-trip exactly.
+  
+  Rest is now relative to each move by default: a Spring may come to Rest within 1/1000 of the distance it travels (counting the momentum it starts with), with a tiny absolute minimum, so pixel and 0→1 Springs both stop when they visibly stop. The new `restDistance` and `restSpeed` options override the thresholds.
+- 7580e89: Add `spring(initial, setting, options?)`: a number that moves toward its Target with closed-form damped spring physics (`PhysicsSetting`: `stiffness`, `damping`, optional `mass`). Springs support setting a Target (a moving Spring Retargets from its current position and velocity, optionally with a handed-off velocity), Jump, and reading `value`, `velocity` and `target`. All Springs of a scheduler share one frame loop, and Springs at Rest leave it. The scheduler is injectable: `animationFrameScheduler` by default, `createTestScheduler()` for virtual time in tests.
+- d024110: Make Interruption observable and composable:
+  
+  - `spring.on(event, listener)` subscribes to `change` (every frame the Spring moves, with `{ value, velocity }`), `start` (leaves Rest), `rest` (comes to Rest) and `retarget` (a moving Spring gets a new Target, with `{ previousTarget, target }`). It returns a function that unsubscribes.
+  - `setTarget` returns a promise that resolves `{ finished: true }` once the Spring comes to Rest at that Target, or `{ finished: false }` when a Retarget or a Jump interrupts it. It never rejects.
+  - `spring.shift(delta)` moves the position and the Target by the same amount and keeps velocity exactly (a Shift), for changes of reference frame such as layout changes.
+  - `spring.setSetting(setting)` changes the physics mid-flight, continuing from the current position and velocity with no jump.
+  - New types: `SpringEvents`, `SpringResult`, `RetargetEvent`, `Motion`.
+- 36316c5: Add `timeControl(scheduler?)`, which controls engine time for every Spring on a scheduler (the default one when none is given). Set `timeScale` to slow motion down (`0.25`) or speed it up (`2`); changing it mid-flight keeps every Spring's position and velocity continuous. `pause()` freezes all motion and stops requesting frames, `resume()` continues from where it was, and `step(ms?)` pauses if needed and advances exactly one frame (1000 / 60 ms at the current Time scale by default).
+
+### Patch Changes
+
+- ecf8422: Fix a leap on the first frame of a move that starts right after a Shift or Jump at Rest of a drawn Spring: the draw's frame job held the loop at the time of its last frame, however long ago, so the new move started from that stale time. A Jump or Shift at Rest now reads the time first, as any reading does.
