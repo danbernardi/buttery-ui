@@ -18,7 +18,7 @@
     "motion:smoke": "pnpm --filter @buttery-ui/motion smoke",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "pnpm motion:build && changeset publish"
+    "release": "./scripts/stage-release.sh"
   },
   "packageManager": "pnpm@10.14.0",
   "dependencies": {
