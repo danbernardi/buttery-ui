@@ -1,0 +1,21 @@
+{
+  "name": "@buttery-ui/motion-stress",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A browser stress test for @buttery-ui/motion: how it scales with more animating elements and more animations per element.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "start": "pnpm build && vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@buttery-ui/motion": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2"
+  }
+}
