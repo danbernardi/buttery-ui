@@ -45,6 +45,10 @@ _Avoid_: Vector spring, multi-spring
 A value computed from the position and velocity of one or more **Springs** (or other **Derived values**), recomputed whenever they move.
 _Avoid_: Computed, transform, mapped value
 
+**Sample**:
+The position and velocity of a **Spring** or **Derived value** at one instant, as drawn in one frame.
+_Avoid_: Snapshot, state, frame, motion
+
 **Effect**:
 A ready-made **Derived value** driven by velocity, such as stretch or tilt, that makes motion feel physical.
 _Avoid_: Modifier, filter
