@@ -65,7 +65,7 @@
     {
       "name": "gestures (whole entry)",
       "path": "dist/gestures/index.js",
-      "limit": "1.9 kB"
+      "limit": "2 kB"
     },
     {
       "name": "layout: autoSize",

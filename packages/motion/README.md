@@ -77,6 +77,21 @@ const drag = draggable(win, { ...pos.springs, snapPoints: { x: [0, 600], y: [0, 
 // Later: drag.dispose();
 ```
 
+When the bounds or Snap points depend on layout, change them with `setBounds()` and `setSnapPoints()` instead of recreating the draggable. They take the same shapes as the options and apply from the next press. A Coast already in flight keeps its bounds. The draggable never moves the element by itself: if the element rests somewhere that is no longer valid, retarget its Spring.
+
+```ts
+// The same window, docking in the corners of an area that resizes.
+const corners = () => ({ x: [0, area.clientWidth - win.offsetWidth], y: [0, area.clientHeight - win.offsetHeight] });
+new ResizeObserver(() => {
+  const { x, y } = corners();
+  // The corner it is docked in, or heading for: the near one (0) or the far one.
+  const docked = { x: pos.target.x === 0 ? 0 : x[1], y: pos.target.y === 0 ? 0 : y[1] };
+  drag.setSnapPoints({ x, y });
+  // Keep it docked there as the area resizes: the draggable leaves that to you.
+  pos.setTarget(docked);
+}).observe(area);
+```
+
 For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
 
 ### `@buttery-ui/motion/layout`: follow measured layout
@@ -118,7 +133,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.88 kB | 1.9 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 1.92 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
 | `import { layout } from '@buttery-ui/motion/layout'`     | 2.70 kB | 2.8 kB |
 

@@ -41,13 +41,14 @@ export interface DraggableOptions {
   /**
    * The range each Spring may come to Rest in, per axis. A drag past it meets the Rubber band;
    * a Coast that crosses it springs back to it. An axis with Snap points and no bounds is
-   * bounded by its outermost Snap points.
+   * bounded by its outermost Snap points. Change them with {@link Draggable.setBounds}.
    */
   bounds?: Partial<Record<Axis, Bounds>>;
   /**
    * The positions each Spring may come to Rest at, per axis, in any order. On Release the axis
    * springs to the one {@link selectSnapPoint} picks from its Projection (advancing a step for
-   * a flick), with the pointer's velocity. An axis with none Coasts instead.
+   * a flick), with the pointer's velocity. An axis with none Coasts instead. Change them with
+   * {@link Draggable.setSnapPoints}.
    */
   snapPoints?: Partial<Record<Axis, readonly number[]>>;
   /**
@@ -118,6 +119,57 @@ export interface Draggable {
    * });
    */
   on<E extends keyof DraggableEvents>(event: E, listener: (payload: DraggableEvents[E]) => void): () => void;
+  /**
+   * Replaces the bounds, per axis, as the `bounds` option gives them: an axis left out is
+   * bounded by its Snap points, if it has any, and unbounded otherwise.
+   *
+   * The new bounds apply from the next press: to its drag, its Rubber band and its Release. A
+   * press already in progress, and a Coast already in flight, keep the bounds they started
+   * with. The draggable never moves the element on its own: one at Rest outside the new bounds
+   * stays there until the next drag, or until you retarget its Spring.
+   *
+   * @param bounds - The range each Spring may come to Rest in, per axis (see
+   *   {@link DraggableOptions.bounds}).
+   *
+   * @example
+   * // A panel that can be dragged across its track, which resizes with the window.
+   * const drag = draggable(panel, { x, bounds: { x: { min: 0, max: track.clientWidth - panel.offsetWidth } } });
+   * new ResizeObserver(() => {
+   *   const max = track.clientWidth - panel.offsetWidth;
+   *   drag.setBounds({ x: { min: 0, max } });
+   *   // Bring it back in if it now rests outside them: the draggable leaves that to you.
+   *   if (x.value > max) x.setTarget(max);
+   * }).observe(track);
+   */
+  setBounds(bounds: Partial<Record<Axis, Bounds>>): void;
+  /**
+   * Replaces the Snap points, per axis, as the `snapPoints` option gives them: an axis left out
+   * Coasts on Release instead. An axis with Snap points and no bounds is bounded by its
+   * outermost Snap points, as with the option.
+   *
+   * The new Snap points apply from the next press: to its Rubber band and to the Snap point its
+   * Release picks, Flicks included. A press already in progress keeps the ones it started with.
+   * The draggable never moves the element on its own: one at Rest off the new Snap points stays
+   * there until the next drag, or until you retarget its Spring.
+   *
+   * @param snapPoints - The positions each Spring may come to Rest at, per axis, in any order
+   *   (see {@link DraggableOptions.snapPoints}).
+   *
+   * @example
+   * // A bottom sheet, drawn at translateY(y): closed below the viewport, or full with all of
+   * // its content showing, which moves as the content grows or shrinks.
+   * const fullAt = () => innerHeight - sheet.offsetHeight;
+   * let full = fullAt();
+   * const drag = draggable(sheet, { y, snapPoints: { y: [full, innerHeight] } });
+   * new ResizeObserver(() => {
+   *   const wasFull = y.target === full;
+   *   full = fullAt();
+   *   drag.setSnapPoints({ y: [full, innerHeight] });
+   *   // Keep a full sheet full: the draggable leaves retargeting it to you.
+   *   if (wasFull) y.setTarget(full);
+   * }).observe(sheet);
+   */
+  setSnapPoints(snapPoints: Partial<Record<Axis, readonly number[]>>): void;
   /** Stops listening to the element. Calling it again does nothing. */
   dispose(): void;
 }
@@ -163,7 +215,7 @@ const together = (results: Promise<SpringResult>[]) =>
  * @param options - The Springs per axis, bounds, Snap points, Rubber band, deceleration,
  *   flick velocity, threshold and scheduler (see {@link DraggableOptions}).
  * @returns The {@link Draggable}, to subscribe to its events (such as `settle`, with the
- *   promise of the move that settles it) and dispose of it.
+ *   promise of the move that settles it), change its bounds and Snap points, and dispose of it.
  *
  * @example
  * // A window that docks in a corner of a 600×400 area: the one its Release heads for, or the
@@ -190,9 +242,14 @@ export function draggable(
   const axes = (['x', 'y'] as const).flatMap((axis) => {
     const spring = axis === 'x' ? x : y;
     if (!spring) return [];
-    const points = snapPoints[axis];
-    const span = points?.length ? { min: Math.min(...points), max: Math.max(...points) } : {};
-    const limits = sides(bounds[axis] ?? span);
+    let points: readonly number[] | undefined;
+    let limits: Required<Bounds>;
+    /** Takes up the current bounds and Snap points: at each press, so a drag never jumps. */
+    const resolve = () => {
+      points = snapPoints[axis];
+      const span = points?.length ? { min: Math.min(...points), max: Math.max(...points) } : {};
+      limits = sides(bounds[axis] ?? span);
+    };
     /** Where the element is drawn when dragged to `value`. */
     const drawnAt = (value: number) => (range === false ? clamp(value, limits) : rubberBand(value, limits, range));
     /** Where the element was dragged to, when drawn at `drawn`. */
@@ -204,7 +261,7 @@ export function draggable(
       return spring.setTarget(points[i], { velocity });
     };
     // `from`: where the Spring was at the press.
-    return [{ axis, spring, drawnAt, draggedTo, settle, from: 0 }];
+    return [{ axis, spring, resolve, drawnAt, draggedTo, settle, from: 0 }];
   });
 
   const g = gesture(element, {
@@ -241,7 +298,10 @@ export function draggable(
   };
   pass('press', () => {
     held = false;
-    for (const a of axes) a.from = a.spring.value;
+    for (const a of axes) {
+      a.resolve();
+      a.from = a.spring.value;
+    }
   });
   pass('catch', () => {
     held = true;
@@ -257,5 +317,10 @@ export function draggable(
   pass('tap', () => letGo({}));
   // The browser took over, or the gesture went the other way: no throw, it settles as if let go still.
   pass('cancel', () => letGo({}));
-  return { on: events.on, dispose: g.dispose };
+  return {
+    on: events.on,
+    setBounds: (next) => void (bounds = next),
+    setSnapPoints: (next) => void (snapPoints = next),
+    dispose: g.dispose,
+  };
 }
