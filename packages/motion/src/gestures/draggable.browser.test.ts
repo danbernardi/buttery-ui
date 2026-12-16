@@ -561,4 +561,135 @@ describe('draggable', () => {
       expect(x.value).toBe(caughtAt + 20);
     });
   });
+
+  describe('setters', () => {
+    // 10 px every 16 ms of virtual time: 625 px/s, ending 40 px from the press.
+    const flick: [number, number][] = [
+      [150, 150],
+      [160, 150],
+      [170, 150],
+      [180, 150],
+      [190, 150],
+    ];
+
+    describe('setBounds', () => {
+      it('changes the Rubber band from the next press', async () => {
+        const { scheduler, x, d } = setup({ bounds: { x: { min: 0, max: 1000 } }, rubberBand: 200 }, { x: 80, y: 0 });
+        d.setBounds({ x: { min: 0, max: 100 } });
+        await drag(
+          scheduler,
+          [
+            [150, 150],
+            [270, 150], // to 200: 100 past the new bound
+          ],
+          { release: false },
+        );
+        expect(x.value).toBeCloseTo(143.137, 3);
+      });
+
+      it('changes the bounds a Release Coasts within from the next press', async () => {
+        const { scheduler, x, d } = setup({ bounds: { x: { min: 0, max: 1000 } } });
+        d.setBounds({ x: { min: 0, max: 100 } });
+        await drag(scheduler, flick);
+        scheduler.advance(10_000);
+        expect(x.value).toBe(100);
+      });
+
+      it('leaves a press already in progress on the bounds it started with', async () => {
+        const { scheduler, x, d } = setup({ bounds: { x: { min: 0, max: 1000 } }, rubberBand: 200 }, { x: 80, y: 0 });
+        await drag(
+          scheduler,
+          [
+            [150, 150],
+            [170, 150],
+          ],
+          { release: false },
+        );
+        d.setBounds({ x: { min: 0, max: 100 } });
+        scheduler.advance(16);
+        await commands.pointerMove(270, 150);
+        // No Rubber band: 200 is within the bounds of the press.
+        expect(x.value).toBe(200);
+        scheduler.advance(100);
+        await commands.pointerUp();
+        scheduler.advance(10_000);
+        expect(x.value).toBe(200);
+      });
+
+      it('leaves a Coast in flight on the bounds it was released with', async () => {
+        const { scheduler, x, d } = setup({ bounds: { x: { min: 0, max: 1000 } } });
+        await drag(scheduler, flick);
+        d.setBounds({ x: { min: 0, max: 100 } });
+        scheduler.advance(10_000);
+        expect(x.value).toBeCloseTo(352.187, 3);
+      });
+
+      it('leaves an element at Rest outside the new bounds where it is', async () => {
+        const { scheduler, x, d } = setup({}, { x: 300, y: 0 });
+        d.setBounds({ x: { min: 0, max: 100 } });
+        scheduler.advance(1000);
+        expect(x.value).toBe(300);
+        expect(x.velocity).toBe(0);
+      });
+    });
+
+    describe('setSnapPoints', () => {
+      it('changes the Snap point a Release picks from the next press', async () => {
+        const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200, 400] } });
+        d.setSnapPoints({ x: [0, 300, 600] });
+        await drag(scheduler, flick);
+        // From 40 at 625 px/s, `slippery` projects to ≈ 352: nearest 300 now, not 400.
+        expect(x.target).toBe(300);
+      });
+
+      it('changes the Snap point a Flick advances to', async () => {
+        const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200, 400] }, deceleration: 'sticky' });
+        d.setSnapPoints({ x: [0, 500, 1000] });
+        await drag(scheduler, flick);
+        // `sticky` projects to ≈ 71, nearest 0; a Flick advances one step, to 500 now.
+        expect(x.target).toBe(500);
+      });
+
+      it('sets the bounds from the Snap points when given no bounds', async () => {
+        const { scheduler, x, d } = setup({ rubberBand: 200 }, { x: 100, y: 0 });
+        d.setSnapPoints({ x: [0, 100] });
+        await drag(
+          scheduler,
+          [
+            [150, 150],
+            [250, 150], // to 200: 100 past the outermost Snap point
+          ],
+          { release: false },
+        );
+        expect(x.value).toBeCloseTo(143.137, 3);
+      });
+
+      it('Coasts again once the Snap points are taken away', async () => {
+        const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200, 400] } });
+        d.setSnapPoints({});
+        d.setBounds({ x: { min: 0, max: 1000 } });
+        await drag(scheduler, flick);
+        expect(x.target).toBeCloseTo(352.187, 3);
+      });
+
+      it('leaves a press already in progress on the Snap points it started with', async () => {
+        const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200, 400] } });
+        await drag(scheduler, flick.slice(0, 3), { release: false });
+        d.setSnapPoints({ x: [0, 300, 600] });
+        for (const point of flick.slice(3)) {
+          scheduler.advance(16);
+          await commands.pointerMove(...point);
+        }
+        await commands.pointerUp();
+        expect(x.target).toBe(400);
+      });
+
+      it('leaves an element at Rest off the new Snap points where it is', async () => {
+        const { scheduler, x, d } = setup({ snapPoints: { x: [0, 200] } }, { x: 200, y: 0 });
+        d.setSnapPoints({ x: [0, 300] });
+        scheduler.advance(1000);
+        expect(x.value).toBe(200);
+      });
+    });
+  });
 });
