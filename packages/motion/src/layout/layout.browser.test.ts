@@ -295,6 +295,40 @@ describe('layout', () => {
     expect(el.style.transform).toBe('');
   });
 
+  it('draws its Layout delta before any play', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.delta.springs.x.jump(40);
+    scheduler.frame();
+    expect(seen(el).left).toBe(140);
+  });
+
+  it('changes nothing visible when created', () => {
+    const el = box();
+    el.style.transform = 'rotate(10deg)';
+    el.style.transformOrigin = '10px 20px';
+    const before = seen(el);
+    const { scheduler } = setup(el);
+    expect(el.style.transform).toBe('rotate(10deg)');
+    expect(el.style.transformOrigin).toBe('10px 20px');
+    expect(seen(el)).toEqual(before);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it("keeps the element's own inline transform changed after creation when its Layout delta is then written", () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    el.style.transform = 'scale(2)';
+    el.style.transformOrigin = '10px 20px';
+    l.delta.springs.x.jump(40);
+    scheduler.frame();
+    expect(el.style.transform).toMatch(/^translate\(40px, 0px\).*scale\(2\)$/);
+    l.delta.springs.x.jump(0);
+    scheduler.frame();
+    expect(el.style.transform).toBe('scale(2)');
+    expect(el.style.transformOrigin).toBe('10px 20px');
+  });
+
   it('moves with the given setting', () => {
     const run = (setting: 'snappy' | 'gentle') => {
       const el = box();
