@@ -22,4 +22,11 @@ export type {
   Vector,
 } from './gesture.js';
 export { draggable } from './draggable.js';
-export type { Draggable, DraggableEvents, DraggableOptions, DraggableSettle } from './draggable.js';
+export type {
+  Draggable,
+  DraggableBounds,
+  DraggableEvents,
+  DraggableOptions,
+  DraggableSettle,
+  DraggableSnapPoints,
+} from './draggable.js';

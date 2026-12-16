@@ -624,6 +624,18 @@ describe('draggable', () => {
         expect(x.value).toBeCloseTo(352.187, 3);
       });
 
+      it("keeps the bounds it was given when the caller's object changes later", async () => {
+        const { scheduler, x, y, d } = setup({}, { x: 0, y: 0 });
+        const bounds = { x: { min: 0, max: 100 }, y: { min: 0, max: 100 } };
+        d.setBounds(bounds);
+        bounds.x.max = 1000;
+        bounds.y.min = 50;
+        await drag(scheduler, flick);
+        scheduler.advance(10_000);
+        expect(x.value).toBe(100);
+        expect(y.value).toBe(0);
+      });
+
       it('leaves an element at Rest outside the new bounds where it is', async () => {
         const { scheduler, x, d } = setup({}, { x: 300, y: 0 });
         d.setBounds({ x: { min: 0, max: 100 } });
@@ -682,6 +694,15 @@ describe('draggable', () => {
         }
         await commands.pointerUp();
         expect(x.target).toBe(400);
+      });
+
+      it("keeps the Snap points it was given when the caller's array changes later", async () => {
+        const { scheduler, x, d } = setup();
+        const points = [0, 300, 600];
+        d.setSnapPoints({ x: points });
+        points[1] = 400;
+        await drag(scheduler, flick);
+        expect(x.target).toBe(300);
       });
 
       it('leaves an element at Rest off the new Snap points where it is', async () => {

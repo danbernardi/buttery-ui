@@ -77,7 +77,7 @@ const drag = draggable(win, { ...pos.springs, snapPoints: { x: [0, 600], y: [0, 
 // Later: drag.dispose();
 ```
 
-When the bounds or Snap points depend on layout, change them with `setBounds()` and `setSnapPoints()` instead of recreating the draggable. They take the same shapes as the options and apply from the next press. A Coast already in flight keeps its bounds. The draggable never moves the element by itself: if the element rests somewhere that is no longer valid, retarget its Spring.
+When the bounds or Snap points depend on layout, change them with `setBounds()` and `setSnapPoints()` instead of recreating the draggable. They take the same shapes as the options, copy what you pass, and apply from the next press. A Coast already in flight keeps its bounds. The draggable never moves the element by itself: if the element rests somewhere that is no longer valid, retarget its Spring.
 
 ```ts
 // The same window, docking in the corners of an area that resizes.
@@ -142,7 +142,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.92 kB | 2 kB   |
+| `@buttery-ui/motion/gestures` (whole entry)              | 1.94 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
 | `import { layout } from '@buttery-ui/motion/layout'`     | 2.84 kB | 2.9 kB |
 

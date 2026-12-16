@@ -32,6 +32,18 @@ const unRubberBand = (drawn: number, { min, max }: Required<Bounds>, range: numb
   return drawn;
 };
 
+/** The range each Spring of a {@link draggable} may come to Rest in, per axis. */
+export type DraggableBounds = Partial<Record<Axis, Bounds>>;
+
+/** The positions each Spring of a {@link draggable} may come to Rest at, per axis, in any order. */
+export type DraggableSnapPoints = Partial<Record<Axis, readonly number[]>>;
+
+/** A copy of `perAxis`, each axis copied by `copy`, so a later change to the caller's object doesn't reach it. */
+const copyAxes = <T>(perAxis: Partial<Record<Axis, T>>, copy: (value: T) => T): Partial<Record<Axis, T>> => ({
+  x: perAxis.x && copy(perAxis.x),
+  y: perAxis.y && copy(perAxis.y),
+});
+
 /** Options for {@link draggable}. Give `x`, `y` or both. */
 export interface DraggableOptions {
   /** The Spring the element's horizontal position follows, in px. Leave it out to drag along y only. */
@@ -43,14 +55,14 @@ export interface DraggableOptions {
    * a Coast that crosses it springs back to it. An axis with Snap points and no bounds is
    * bounded by its outermost Snap points. Change them with {@link Draggable.setBounds}.
    */
-  bounds?: Partial<Record<Axis, Bounds>>;
+  bounds?: DraggableBounds;
   /**
    * The positions each Spring may come to Rest at, per axis, in any order. On Release the axis
    * springs to the one {@link selectSnapPoint} picks from its Projection (advancing a step for
    * a flick), with the pointer's velocity. An axis with none Coasts instead. Change them with
    * {@link Draggable.setSnapPoints}.
    */
-  snapPoints?: Partial<Record<Axis, readonly number[]>>;
+  snapPoints?: DraggableSnapPoints;
   /**
    * How far, in px, a drag can ever take the element past its bounds (the `range` of
    * {@link rubberBand}), such as the element's size; `false` holds it at the bounds instead.
@@ -121,7 +133,8 @@ export interface Draggable {
   on<E extends keyof DraggableEvents>(event: E, listener: (payload: DraggableEvents[E]) => void): () => void;
   /**
    * Replaces the bounds, per axis, as the `bounds` option gives them: an axis left out is
-   * bounded by its Snap points, if it has any, and unbounded otherwise.
+   * bounded by its Snap points, if it has any, and unbounded otherwise. They are copied: a
+   * later change to the object you pass has no effect.
    *
    * The new bounds apply from the next press: to its drag, its Rubber band and its Release. A
    * press already in progress, and a Coast already in flight, keep the bounds they started
@@ -141,11 +154,12 @@ export interface Draggable {
    *   if (x.value > max) x.setTarget(max);
    * }).observe(track);
    */
-  setBounds(bounds: Partial<Record<Axis, Bounds>>): void;
+  setBounds(bounds: DraggableBounds): void;
   /**
    * Replaces the Snap points, per axis, as the `snapPoints` option gives them: an axis left out
    * Coasts on Release instead. An axis with Snap points and no bounds is bounded by its
-   * outermost Snap points, as with the option.
+   * outermost Snap points, as with the option. They are copied: a later change to the object
+   * or arrays you pass has no effect.
    *
    * The new Snap points apply from the next press: to its Rubber band and to the Snap point its
    * Release picks, Flicks included. A press already in progress keeps the ones it started with.
@@ -169,7 +183,7 @@ export interface Draggable {
    *   if (wasFull) y.setTarget(full);
    * }).observe(sheet);
    */
-  setSnapPoints(snapPoints: Partial<Record<Axis, readonly number[]>>): void;
+  setSnapPoints(snapPoints: DraggableSnapPoints): void;
   /** Stops listening to the element. Calling it again does nothing. */
   dispose(): void;
 }
@@ -319,8 +333,9 @@ export function draggable(
   pass('cancel', () => letGo({}));
   return {
     on: events.on,
-    setBounds: (next) => void (bounds = next),
-    setSnapPoints: (next) => void (snapPoints = next),
+    // Copied, so a later change to the caller's object doesn't reach the next press.
+    setBounds: (next) => void (bounds = copyAxes(next, (b) => ({ ...b }))),
+    setSnapPoints: (next) => void (snapPoints = copyAxes(next, (p) => [...p])),
     dispose: g.dispose,
   };
 }
