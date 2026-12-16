@@ -46,7 +46,10 @@ export interface Layout {
    * from its velocity, or to change its setting mid-flight with `setSetting`.
    */
   readonly delta: Group<LayoutKey>;
-  /** The layout box measured last, by {@link Layout.snapshot} or {@link Layout.play}, without the transform. */
+  /**
+   * The box measured last, by {@link Layout.snapshot} or {@link Layout.play}, without the
+   * transform: in viewport coordinates, so a scroll since moves it, though it plays no motion.
+   */
   readonly box: Box;
   /**
    * Measures the element's layout box, without the transform this animation draws. Call it
@@ -56,6 +59,10 @@ export interface Layout {
   /**
    * Measures the element's layout box again and animates any change since the last
    * measurement: the element is drawn where it was, then springs to its new box.
+   *
+   * Only a change in its Layout box is animated: its position and size within its scroll
+   * containers. Scrolling the page, or a container it sits in, since the last measurement is
+   * not a layout change and plays no motion; with a real layout change, only that is animated.
    *
    * A change that arrives while it is still moving is a Shift: its Layout delta moves by the
    * change, keeping its velocity, so the motion continues with no jump, toward the new box. An
@@ -83,6 +90,13 @@ const KEYS: readonly LayoutKey[] = ['x', 'y', 'width', 'height'];
 /** A change in a layout edge smaller than this, in px, is not animated. */
 const MIN_CHANGE = 0.5;
 
+/** An element in a DOM, as far as {@link layout} walks it to read the scroll offsets above it. */
+interface Scrolled {
+  readonly parentElement: Scrolled | null;
+  readonly scrollLeft: number;
+  readonly scrollTop: number;
+}
+
 /** The scale that draws a box of `size` at `size + delta`; never below 0, so it never mirrors. */
 const scale = (size: number, delta: number) => (size ? Math.max(0, (size + delta) / size) : 1);
 
@@ -106,6 +120,13 @@ const scale = (size: number, delta: number) => (size ? Math.max(0, (size + delta
  * ancestors: inside a transformed ancestor that is itself moving, the boxes it measures (and
  * so the motion it plays) include the ancestor's motion.
  *
+ * It ignores scrolling: it animates a change in Layout box, the element's position and size
+ * within its scroll containers. With each measurement it reads the scroll offsets of the page
+ * and of every scrollable ancestor (up to a `position: fixed` element, which the page's scroll
+ * doesn't move), and takes their change out of the change it plays. A `position: sticky`
+ * element (or one inside it) is a known limitation: while stuck it really moves within its
+ * container, so a scroll while it is stuck plays as a layout change.
+ *
  * @param element - The element to animate.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or raw physics.
  *   Defaults to `'smooth'`. Change it later with `delta.setSetting`.
@@ -125,11 +146,34 @@ export function layout(element: LayoutElement, setting?: SpringSetting, options?
   const { style } = element;
   const read = () => [style.getPropertyValue('transform'), style.getPropertyValue('transform-origin')];
 
+  const { getComputedStyle } = globalThis as unknown as {
+    getComputedStyle(element: Scrolled): { position: string };
+  };
+  // The scroll offsets measured with `box`: how far the page and the containers the element
+  // sits in were scrolled, summed. Not part of its Layout box, so `play()` takes their change out.
+  let scrolled = [0, 0];
+  /**
+   * Sums the scroll offsets of the element's ancestors, the page's (`<html>`) included. A
+   * `position: fixed` element doesn't move as the page scrolls: the walk stops there.
+   */
+  const scroll = () => {
+    let x = 0;
+    let y = 0;
+    let node = element as unknown as Scrolled;
+    while (getComputedStyle(node).position !== 'fixed' && node.parentElement) {
+      node = node.parentElement;
+      x += node.scrollLeft;
+      y += node.scrollTop;
+    }
+    return [x, y];
+  };
+
   const measure = (): Box => {
     const [drawn] = read();
     style.setProperty('transform', 'none');
     const { left, top, width, height } = element.getBoundingClientRect();
     style.setProperty('transform', drawn);
+    scrolled = scroll();
     return { left, top, width, height };
   };
 
@@ -169,10 +213,12 @@ export function layout(element: LayoutElement, setting?: SpringSetting, options?
     },
     play() {
       const was = box;
+      const [wasX, wasY] = scrolled;
       box = measure();
+      // A scroll moves the viewport box, not the Layout box: take it out of the change.
       const change: Record<LayoutKey, number> = {
-        x: was.left - box.left,
-        y: was.top - box.top,
+        x: was.left - box.left - (scrolled[0] - wasX),
+        y: was.top - box.top - (scrolled[1] - wasY),
         width: was.width - box.width,
         height: was.height - box.height,
       };
