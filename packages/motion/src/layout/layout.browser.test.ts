@@ -413,6 +413,50 @@ describe('layout', () => {
       expect(seen(el).top).toBe(100);
     });
 
+    it('plays no animation for an element in a position: fixed ancestor when the page scrolls between snapshot() and play()', () => {
+      tallPage();
+      const panel = document.createElement('div');
+      panel.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px';
+      document.body.append(panel);
+      cleanups.push(() => panel.remove());
+      const el = document.createElement('div');
+      el.style.cssText = 'margin:100px;width:100px;height:50px';
+      panel.append(el);
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      window.scrollTo(0, 120);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el).top).toBe(100);
+    });
+
+    it("plays no animation for an absolute element when a container it sits in, but isn't placed by, scrolls", () => {
+      // The positioned `frame` places the element: scrolling `scroller`, between the two, doesn't move it.
+      const frame = document.createElement('div');
+      frame.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px';
+      const scroller = document.createElement('div');
+      scroller.style.cssText = 'width:300px;height:300px;overflow:auto';
+      const content = document.createElement('div');
+      content.style.cssText = 'width:2000px;height:2000px';
+      scroller.append(content);
+      frame.append(scroller);
+      document.body.append(frame);
+      cleanups.push(() => frame.remove());
+      const el = inFlow(content);
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      scroller.scrollTo(30, 60);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el)).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+    });
+
     it('animates only the layout change when the page scrolls too', () => {
       tallPage();
       const el = inFlow();

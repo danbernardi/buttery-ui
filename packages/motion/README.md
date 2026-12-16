@@ -112,14 +112,14 @@ list.prepend(newCard);
 item.play(); // a change while it still moves is a Shift: no jump
 
 // Its Layout delta is drawn from creation: drive it directly, e.g. to hold a dragged card
-// under the pointer, then spring it back to its layout box.
+// under the pointer, then spring it back to its Layout box.
 item.delta.springs.x.jump(pointerX - startX);
 item.delta.setTarget({ x: 0, y: 0 });
 ```
 
 `draw()` and `layout()` write the inline `transform`. A CSS animation or transition on the individual `scale`, `translate` or `rotate` properties still applies: it combines with that `transform` (the browser applies `translate`, then `rotate`, then `scale`, then `transform`). During a Layout animation `transform-origin` is `0 0`, so an animated `scale` scales the spring's translate too.
 
-`layout()` ignores scrolling: scrolling the page, or a container the element sits in, between `snapshot()` and `play()` plays no motion, and with a real layout change only that change is animated. It reads the scroll offsets of the page and of every scrollable ancestor at each measurement, up to a `position: fixed` element. `box` is still the viewport box measured last. A `position: sticky` element is a known limitation: while stuck it really moves within its container, so a scroll while it is stuck plays as a layout change.
+`layout()` ignores scrolling: scrolling the page, or a container the element sits in, between `snapshot()` and `play()` plays no motion, and with a real layout change only that change is animated. At each measurement it sums the scroll offsets of the page and of every ancestor (one that doesn't scroll adds 0), up to a `position: fixed` element; an absolutely positioned element is followed to its `offsetParent`, so a container between it and the element it is placed in doesn't count. `box` is still the viewport box measured last: where the element is on screen, which a scroll moves. Known limitations: a `position: sticky` element really moves within its container while stuck, so a scroll while it is stuck plays as a layout change; and an ancestor with a `transform`, `filter` or `contain` becomes the containing block of an absolute or fixed element inside it, which `layout()` doesn't account for (e.g. a `fixed` element inside a transformed ancestor scrolls with the page, but is treated as fixed).
 
 ### Testing without real time
 
@@ -144,7 +144,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
 | `@buttery-ui/motion/gestures` (whole entry)              | 1.92 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 2.79 kB | 2.8 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 2.84 kB | 2.9 kB |
 
 Each layout size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
