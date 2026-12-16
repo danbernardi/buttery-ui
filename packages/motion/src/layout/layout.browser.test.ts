@@ -295,6 +295,40 @@ describe('layout', () => {
     expect(el.style.transform).toBe('');
   });
 
+  it('draws its Layout delta before any play', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    l.delta.springs.x.jump(40);
+    scheduler.frame();
+    expect(seen(el).left).toBe(140);
+  });
+
+  it('changes nothing visible when created', () => {
+    const el = box();
+    el.style.transform = 'rotate(10deg)';
+    el.style.transformOrigin = '10px 20px';
+    const before = seen(el);
+    const { scheduler } = setup(el);
+    expect(el.style.transform).toBe('rotate(10deg)');
+    expect(el.style.transformOrigin).toBe('10px 20px');
+    expect(seen(el)).toEqual(before);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it("keeps the element's own inline transform changed after creation when its Layout delta is then written", () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    el.style.transform = 'scale(2)';
+    el.style.transformOrigin = '10px 20px';
+    l.delta.springs.x.jump(40);
+    scheduler.frame();
+    expect(el.style.transform).toMatch(/^translate\(40px, 0px\).*scale\(2\)$/);
+    l.delta.springs.x.jump(0);
+    scheduler.frame();
+    expect(el.style.transform).toBe('scale(2)');
+    expect(el.style.transformOrigin).toBe('10px 20px');
+  });
+
   it('moves with the given setting', () => {
     const run = (setting: 'snappy' | 'gentle') => {
       const el = box();
@@ -308,5 +342,146 @@ describe('layout', () => {
       return seen(el).left;
     };
     expect(run('snappy')).toBeGreaterThan(run('gentle'));
+  });
+
+  describe('ignores scrolling: it animates a change in Layout box only', () => {
+    /** Makes the page `height` px tall, so it scrolls; back to the top afterwards. */
+    function tallPage(height = 5000) {
+      const spacer = document.createElement('div');
+      spacer.style.cssText = `position:absolute;left:0;top:0;width:1px;height:${height}px`;
+      document.body.append(spacer);
+      cleanups.push(() => {
+        window.scrollTo(0, 0);
+        spacer.remove();
+      });
+    }
+
+    /** A 100×50 box at (100, 100) of `parent`, placed in its flow so the page or `parent` scrolls it. */
+    function inFlow(parent: HTMLElement = document.body) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:absolute;left:100px;top:100px;width:100px;height:50px;background:#ccc';
+      parent.append(el);
+      cleanups.push(() => el.remove());
+      return el;
+    }
+
+    it('plays no animation when the page scrolls between snapshot() and play()', () => {
+      tallPage();
+      const el = inFlow();
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      window.scrollTo(0, 120);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el).top).toBe(-20);
+    });
+
+    it('plays no animation when a container the element sits in scrolls between snapshot() and play()', () => {
+      const scroller = document.createElement('div');
+      scroller.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px;overflow:auto';
+      const content = document.createElement('div');
+      content.style.cssText = 'position:relative;width:2000px;height:2000px';
+      scroller.append(content);
+      document.body.append(scroller);
+      cleanups.push(() => scroller.remove());
+      const el = inFlow(content);
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      scroller.scrollTo(30, 60);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el)).toEqual({ left: 70, top: 40, width: 100, height: 50 });
+    });
+
+    it('plays no animation for a position: fixed element when the page scrolls between snapshot() and play()', () => {
+      tallPage();
+      const el = box();
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      window.scrollTo(0, 120);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el).top).toBe(100);
+    });
+
+    it('plays no animation for an element in a position: fixed ancestor when the page scrolls between snapshot() and play()', () => {
+      tallPage();
+      const panel = document.createElement('div');
+      panel.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px';
+      document.body.append(panel);
+      cleanups.push(() => panel.remove());
+      const el = document.createElement('div');
+      el.style.cssText = 'margin:100px;width:100px;height:50px';
+      panel.append(el);
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      window.scrollTo(0, 120);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el).top).toBe(100);
+    });
+
+    it("plays no animation for an absolute element when a container it sits in, but isn't placed by, scrolls", () => {
+      // The positioned `frame` places the element: scrolling `scroller`, between the two, doesn't move it.
+      const frame = document.createElement('div');
+      frame.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:300px';
+      const scroller = document.createElement('div');
+      scroller.style.cssText = 'width:300px;height:300px;overflow:auto';
+      const content = document.createElement('div');
+      content.style.cssText = 'width:2000px;height:2000px';
+      scroller.append(content);
+      frame.append(scroller);
+      document.body.append(frame);
+      cleanups.push(() => frame.remove());
+      const el = inFlow(content);
+      const { scheduler, l } = setup(el);
+      const starts: number[] = [];
+      l.delta.on('start', () => starts.push(scheduler.time));
+      l.snapshot();
+      scroller.scrollTo(30, 60);
+      void l.play();
+      expect(starts).toEqual([]);
+      expect(el.style.transform).toBe('');
+      expect(seen(el)).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+    });
+
+    it('animates only the layout change when the page scrolls too', () => {
+      tallPage();
+      const el = inFlow();
+      const { scheduler, l } = setup(el);
+      l.snapshot();
+      window.scrollTo(0, 120);
+      el.style.left = '300px';
+      el.style.top = '200px';
+      void l.play();
+      // Drawn where it was in the page: its old Layout box, scrolled up by 120.
+      expect(seen(el)).toEqual({ left: 100, top: -20, width: 100, height: 50 });
+      expect(l.delta.springs.x.value).toBe(-200);
+      expect(l.delta.springs.y.value).toBe(-100);
+      scheduler.advance(3000);
+      expect(seen(el)).toEqual({ left: 300, top: 80, width: 100, height: 50 });
+    });
+
+    it('reports box as the viewport box measured last, scroll included', () => {
+      tallPage();
+      const el = inFlow();
+      const { l } = setup(el);
+      l.snapshot();
+      window.scrollTo(0, 120);
+      void l.play();
+      expect(l.box).toEqual({ left: 100, top: -20, width: 100, height: 50 });
+    });
   });
 });

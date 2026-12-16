@@ -59,6 +59,11 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
  * once per frame however many sources moved, outside any framework's render cycle. Only the
  * properties that changed since the last write are written; one `fn` no longer returns is removed.
  *
+ * A CSS animation or transition on the individual `scale`, `translate` or `rotate` properties
+ * combines with a `transform` it writes: the browser applies `translate`, `rotate`, then
+ * `scale`, then `transform`, all about the same `transform-origin`. So an animated `scale`
+ * also scales a `translate()` written here.
+ *
  * @param element - The element to write to.
  * @param sources - The Springs and Derived values to draw from, by name.
  * @param fn - Returns the element's styles from each source's {@link Motion}.

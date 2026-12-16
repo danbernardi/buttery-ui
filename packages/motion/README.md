@@ -33,7 +33,7 @@ npm install @buttery-ui/motion
 - **Group**: several Springs that share one setting, are set together, and are at Rest only once all of them are.
 - **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity.
 - **Projection**: where a Coast with a given velocity comes to Rest. A Release uses it to choose a **Snap point**. A **Flick**, a Release faster than the flick velocity, always advances at least one Snap point.
-- **Layout animation**: turning a change in an element's measured position or size into spring motion. Its **Layout delta** is how far the element is drawn from its layout box, which springs to zero.
+- **Layout animation**: turning a change in an element's **Layout box** (its position and size within its scroll containers) into spring motion. Its **Layout delta** is how far the element is drawn from its Layout box, which springs to zero. Scrolling is not a layout change, so it plays no motion.
 - **Reduced motion**: following the OS setting by default, Springs settle with no overshoot and velocity-driven Effects switch off.
 - **Time scale**: how fast engine time passes, used to slow down, pause or step through motion.
 
@@ -77,6 +77,21 @@ const drag = draggable(win, { ...pos.springs, snapPoints: { x: [0, 600], y: [0, 
 // Later: drag.dispose();
 ```
 
+When the bounds or Snap points depend on layout, change them with `setBounds()` and `setSnapPoints()` instead of recreating the draggable. They take the same shapes as the options, copy what you pass, and apply from the next press. A Coast already in flight keeps its bounds. The draggable never moves the element by itself: if the element rests somewhere that is no longer valid, retarget its Spring.
+
+```ts
+// The same window, docking in the corners of an area that resizes.
+const corners = () => ({ x: [0, area.clientWidth - win.offsetWidth], y: [0, area.clientHeight - win.offsetHeight] });
+new ResizeObserver(() => {
+  const { x, y } = corners();
+  // The corner it is docked in, or heading for: the near one (0) or the far one.
+  const docked = { x: pos.target.x === 0 ? 0 : x[1], y: pos.target.y === 0 ? 0 : y[1] };
+  drag.setSnapPoints({ x, y });
+  // Keep it docked there as the area resizes: the draggable leaves that to you.
+  pos.setTarget(docked);
+}).observe(area);
+```
+
 For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
 
 ### `@buttery-ui/motion/layout`: follow measured layout
@@ -95,7 +110,16 @@ const item = layout(card);
 item.snapshot();
 list.prepend(newCard);
 item.play(); // a change while it still moves is a Shift: no jump
+
+// Its Layout delta is drawn from creation: drive it directly, e.g. to hold a dragged card
+// under the pointer, then spring it back to its Layout box.
+item.delta.springs.x.jump(pointerX - startX);
+item.delta.setTarget({ x: 0, y: 0 });
 ```
+
+`draw()` and `layout()` write the inline `transform`. A CSS animation or transition on the individual `scale`, `translate` or `rotate` properties still applies: it combines with that `transform` (the browser applies `translate`, then `rotate`, then `scale`, then `transform`). During a Layout animation `transform-origin` is `0 0`, so an animated `scale` scales the spring's translate too.
+
+`layout()` ignores scrolling: scrolling the page, or a container the element sits in, between `snapshot()` and `play()` plays no motion, and with a real layout change only that change is animated. At each measurement it sums the scroll offsets of the page and of every ancestor (one that doesn't scroll adds 0), up to a `position: fixed` element; an absolutely positioned element is followed to its `offsetParent`, so a container between it and the element it is placed in doesn't count. `box` is still the viewport box measured last: where the element is on screen, which a scroll moves. Known limitations: a `position: sticky` element really moves within its container while stuck, so a scroll while it is stuck plays as a layout change; and an ancestor with a `transform`, `filter` or `contain` becomes the containing block of an absolute or fixed element inside it, which `layout()` doesn't account for (e.g. a `fixed` element inside a transformed ancestor scrolls with the page, but is treated as fixed).
 
 ### Testing without real time
 
@@ -118,9 +142,9 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.88 kB | 1.9 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 1.94 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 2.70 kB | 2.8 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 2.84 kB | 2.9 kB |
 
 Each layout size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
