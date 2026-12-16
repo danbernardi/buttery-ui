@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@buttery-ui/motion stress test</title>
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>Stress test</h1>
+        <p>
+          How <code>@buttery-ui/motion</code> scales with more animating elements, and with more
+          animations stacked on each element. Measuring <b id="build"></b>.
+        </p>
+      </div>
+      <div class="env" id="env"></div>
+    </header>
+
+    <div class="layout">
+      <!-- Controls ──────────────────────────────────────────────── -->
+      <aside class="panel">
+        <section>
+          <h2>Workload</h2>
+          <label class="field">Engine
+            <select id="engine">
+              <option value="buttery">@buttery-ui/motion</option>
+              <option value="baseline">Baseline: hand-written tween</option>
+            </select>
+          </label>
+          <label class="field">Elements <output id="count-out"></output>
+            <input id="count" type="range" min="0" max="100" step="1" />
+          </label>
+          <div class="chips" id="count-presets"></div>
+          <label class="field">Layers per element <output id="layers-out"></output>
+            <input id="layers" type="range" min="1" max="8" step="1" value="2" />
+          </label>
+          <ol class="layer-list" id="layer-list"></ol>
+        </section>
+
+        <section>
+          <h2>How it's drawn</h2>
+          <label class="field">Renderer
+            <select id="renderer">
+              <option value="dom">DOM elements</option>
+              <option value="canvas">Canvas (one element)</option>
+              <option value="none">None: Springs only</option>
+            </select>
+          </label>
+          <label class="field">draw() strategy
+            <select id="strategy">
+              <option value="combined">One draw() per element</option>
+              <option value="perLayer">One draw() per layer</option>
+            </select>
+          </label>
+          <label class="field">Style output
+            <select id="output">
+              <option value="transform">transform string</option>
+              <option value="vars">CSS variables</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="willChange" /> <code>will-change: transform</code></label>
+        </section>
+
+        <section>
+          <h2>Motion</h2>
+          <label class="field">Pattern
+            <select id="motion">
+              <option value="continuous">Continuous: each retargets every 0.4–1.2s</option>
+              <option value="storm">Interrupt storm: retarget mid-flight every frame</option>
+              <option value="waves">Waves: all retarget together every 1.5s</option>
+            </select>
+          </label>
+          <label class="field" id="storm-field">Storm: share retargeted per frame <output id="storm-out"></output>
+            <input id="stormRate" type="range" min="0.01" max="1" step="0.01" value="0.1" />
+          </label>
+          <label class="field">Spring setting
+            <select id="preset">
+              <option>snappy</option><option selected>smooth</option><option>bouncy</option><option>gentle</option>
+            </select>
+          </label>
+        </section>
+
+        <div class="buttons">
+          <button id="toggle" type="button" class="primary">Pause</button>
+        </div>
+      </aside>
+
+      <!-- Stage + live readout ───────────────────────────────────── -->
+      <main class="main">
+        <div class="hud" id="hud"></div>
+        <div class="stage" id="stage">
+          <canvas id="canvas" hidden></canvas>
+          <p class="stage-note" id="stage-note" hidden>Renderer: none. The Springs run, but nothing reads or draws them.</p>
+        </div>
+
+        <!-- Sweep ───────────────────────────────────────────────── -->
+        <section class="sweep">
+          <div class="sweep-head">
+            <div>
+              <h2>Sweep</h2>
+              <p>
+                Runs every combination of element count × layers with the settings on the left.
+                Each one warms up, then is measured. Results add up across sweeps, so you can
+                change a setting (engine, renderer, strategy…) and sweep again to compare. Keep
+                this tab visible while it runs: background tabs get no frames.
+              </p>
+            </div>
+            <div class="sweep-controls">
+              <label class="field">Element counts <input id="sweep-counts" value="100, 250, 500, 1000, 2000, 4000, 8000" /></label>
+              <label class="field">Layers <input id="sweep-layers" value="1, 2, 5, 8" /></label>
+              <label class="field small">Warm-up s <input id="sweep-warmup" type="number" value="1" min="0.2" step="0.1" /></label>
+              <label class="field small">Measure s <input id="sweep-measure" type="number" value="3" min="0.5" step="0.5" /></label>
+              <label class="field">Machine <input id="machine" placeholder="e.g. M4 Pro, battery" /></label>
+              <div class="buttons">
+                <button id="sweep-run" type="button" class="primary">Run sweep</button>
+                <button id="sweep-stop" type="button" hidden>Stop</button>
+              </div>
+              <div class="progress" id="sweep-progress"></div>
+            </div>
+          </div>
+
+          <div class="baselines">
+            <span>Baselines</span>
+            <div class="chips" id="baselines"></div>
+          </div>
+
+          <div class="chart-toolbar">
+            <span>x-axis</span>
+            <div class="segmented" id="x-axis">
+              <button type="button" data-value="count" aria-pressed="true">Elements (Q1)</button>
+              <button type="button" data-value="layers" aria-pressed="false">Layers per element (Q2)</button>
+            </div>
+            <span id="slice-label">Layers per element</span>
+            <div class="segmented" id="slice"></div>
+            <span class="spacer"></span>
+            <button id="export-csv" type="button">Download CSV</button>
+            <button id="copy-json" type="button">Copy JSON</button>
+            <button id="export-baseline" type="button">Download as baseline</button>
+            <label class="button">Import JSON <input id="import-json" type="file" accept="application/json,.json" hidden /></label>
+            <button id="clear" type="button">Clear results</button>
+          </div>
+          <div class="charts">
+            <div id="chart-fps"></div>
+            <div id="chart-engine"></div>
+            <div id="chart-per-spring"></div>
+            <div id="chart-dropped"></div>
+          </div>
+          <details class="table-wrap" open>
+            <summary>Results table</summary>
+            <div class="table-scroll"><table id="results"></table></div>
+          </details>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
