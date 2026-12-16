@@ -1,6 +1,6 @@
 {
   "name": "@buttery-ui/motion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An interruptible spring engine: springs you can Catch, and whose velocity you design with.",
   "license": "MIT",
   "repository": {
