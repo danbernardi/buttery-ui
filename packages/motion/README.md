@@ -110,7 +110,14 @@ const item = layout(card);
 item.snapshot();
 list.prepend(newCard);
 item.play(); // a change while it still moves is a Shift: no jump
+
+// Its Layout delta is drawn from creation: drive it directly, e.g. to hold a dragged card
+// under the pointer, then spring it back to its layout box.
+item.delta.springs.x.jump(pointerX - startX);
+item.delta.setTarget({ x: 0, y: 0 });
 ```
+
+`draw()` and `layout()` write the inline `transform`. A CSS animation or transition on the individual `scale`, `translate` or `rotate` properties still applies: it combines with that `transform` (the browser applies `translate`, then `rotate`, then `scale`, then `transform`). During a Layout animation `transform-origin` is `0 0`, so an animated `scale` scales the spring's translate too.
 
 ### Testing without real time
 
@@ -135,7 +142,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
 | `@buttery-ui/motion/gestures` (whole entry)              | 1.92 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 2.70 kB | 2.8 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 2.69 kB | 2.8 kB |
 
 Each layout size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
