@@ -33,7 +33,7 @@ npm install @buttery-ui/motion
 - **Group**: several Springs that share one setting, are set together, and are at Rest only once all of them are.
 - **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity.
 - **Projection**: where a Coast with a given velocity comes to Rest. A Release uses it to choose a **Snap point**. A **Flick**, a Release faster than the flick velocity, always advances at least one Snap point.
-- **Layout animation**: turning a change in an element's measured position or size into spring motion. Its **Layout delta** is how far the element is drawn from its layout box, which springs to zero.
+- **Layout animation**: turning a change in an element's **Layout box** (its position and size within its scroll containers) into spring motion. Its **Layout delta** is how far the element is drawn from its Layout box, which springs to zero. Scrolling is not a layout change, so it plays no motion.
 - **Reduced motion**: following the OS setting by default, Springs settle with no overshoot and velocity-driven Effects switch off.
 - **Time scale**: how fast engine time passes, used to slow down, pause or step through motion.
 
@@ -97,6 +97,8 @@ list.prepend(newCard);
 item.play(); // a change while it still moves is a Shift: no jump
 ```
 
+`layout()` ignores scrolling: scrolling the page, or a container the element sits in, between `snapshot()` and `play()` plays no motion, and with a real layout change only that change is animated. It reads the scroll offsets of the page and of every scrollable ancestor at each measurement, up to a `position: fixed` element. `box` is still the viewport box measured last. A `position: sticky` element is a known limitation: while stuck it really moves within its container, so a scroll while it is stuck plays as a layout change.
+
 ### Testing without real time
 
 Every Spring takes a `scheduler`. `createTestScheduler()` moves only when you advance it, in virtual time, and runs in plain Node with no DOM:
@@ -120,7 +122,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
 | `@buttery-ui/motion/gestures` (whole entry)              | 1.88 kB | 1.9 kB |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 2.70 kB | 2.8 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 2.79 kB | 2.8 kB |
 
 Each layout size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 

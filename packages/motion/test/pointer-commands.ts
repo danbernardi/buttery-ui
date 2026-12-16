@@ -6,6 +6,10 @@ import type { BrowserCommand, BrowserCommandContext } from 'vitest/node';
  *
  * Coordinates are client coordinates of the test page. The test page runs in an iframe, so
  * they are offset by the iframe's position in the top-level page.
+ *
+ * Prefer these to synthetic events. A synthetic `PointerEvent` that should start a drag must
+ * use `pointerId: 1`, the mouse's: `setPointerCapture` rejects any other id, and the drag then
+ * fails silently.
  */
 async function toPage(context: BrowserCommandContext, x: number, y: number) {
   const frame = await context.frame();
