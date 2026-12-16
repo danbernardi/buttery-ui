@@ -90,10 +90,17 @@ const scale = (size: number, delta: number) => (size ? Math.max(0, (size + delta
  * Animates changes in `element`'s layout: snapshot its layout, change the DOM, then play, and
  * it springs from its old position and size to its new ones (a Layout animation).
  *
- * It is drawn through {@link draw} with a `transform` (`translate` and `scale`, about its
- * top-left corner), only while it is away from its layout box. The element's own inline
- * `transform` is kept: applied after the animation's while it moves (about the same corner),
- * and written back as it was, with its own `transform-origin`, at Rest. Change it only at Rest.
+ * It is drawn through {@link draw} from creation, with a `transform` (`translate` and `scale`,
+ * about its top-left corner), only while it is away from its layout box: creating it changes
+ * nothing visible, and writing to its {@link Layout.delta} directly (e.g. `delta.springs.x.jump`
+ * to hold a dragged element under the pointer) draws it, with or without a `play()`. The
+ * element's own inline `transform` is kept: applied after the animation's while it moves (about
+ * the same corner), and written back as it was, with its own `transform-origin`, at Rest. It is
+ * read again each time the delta leaves zero, so change it only while the delta is zero.
+ *
+ * A CSS animation or transition on the individual `scale`, `translate` or `rotate` properties
+ * combines with the `transform` it draws (the browser applies them before `transform`). While
+ * it moves `transform-origin` is `0 0`, so an animated `scale` scales its translate too.
  *
  * It measures with `getBoundingClientRect`, without its own transform but with those of its
  * ancestors: inside a transformed ancestor that is itself moving, the boxes it measures (and
@@ -130,24 +137,27 @@ export function layout(element: LayoutElement, setting?: SpringSetting, options?
   // The element's own inline transform and transform-origin, written back at Rest.
   let own = read();
   const still = () => KEYS.every((key) => !delta.springs[key].value);
-  /** At Rest the inline style is the element's own: keep it, in case it changed since. */
-  const keep = () => {
-    if (still()) own = read();
-  };
 
   /** Draws the element from now on: a new draw writes at once, not at the next frame. */
   let stop = () => {};
+  // Whether the element was last drawn away from its layout box, with the animation's transform.
+  let away = false;
   const redraw = () => {
     stop();
-    stop = draw(element, delta.springs, ({ x, y, width, height }) =>
-      still()
-        ? { transform: own[0], transformOrigin: own[1] }
-        : {
+    stop = draw(element, delta.springs, ({ x, y, width, height }) => {
+      // On the frame the delta leaves zero the inline style is still the element's own: keep it.
+      if (!away) own = read();
+      away = !still();
+      return away
+        ? {
             transform: `translate(${x.value}px, ${y.value}px) scale(${scale(box.width, width.value)}, ${scale(box.height, height.value)}) ${own[0]}`.trim(),
             transformOrigin: '0 0',
-          },
-    );
+          }
+        : { transform: own[0], transformOrigin: own[1] };
+    });
   };
+  // Drawn from creation, so a write to the Layout delta before any play is drawn too.
+  redraw();
 
   return {
     delta,
@@ -158,7 +168,6 @@ export function layout(element: LayoutElement, setting?: SpringSetting, options?
       box = measure();
     },
     play() {
-      keep();
       const was = box;
       box = measure();
       const change: Record<LayoutKey, number> = {
@@ -178,7 +187,6 @@ export function layout(element: LayoutElement, setting?: SpringSetting, options?
       return result;
     },
     dispose() {
-      keep();
       for (const key of KEYS) delta.springs[key].jump(0);
       redraw();
       stop();
