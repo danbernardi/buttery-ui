@@ -55,13 +55,17 @@ export function setReducedMotion(next: ReducedMotionSetting): void {
  *
  * Safe without a browser: where there is no OS preference to read, it is `false`.
  *
+ * @param own - A setting to read instead of the engine one, such as a Spring's own
+ *   `reducedMotionSetting`: `true` or `false`, `'system'` for the OS preference (whatever the
+ *   engine setting is), or a {@link MotionPreference}. Defaults to the engine setting.
+ *
  * @example
  * if (isReducedMotion()) fadeIn(sheet);
  * else slideIn(sheet);
  */
-export function isReducedMotion(): boolean {
-  if (typeof setting === 'boolean') return setting;
-  if (setting !== 'system') return setting.matches;
+export function isReducedMotion(own: ReducedMotionSetting = setting): boolean {
+  if (typeof own === 'boolean') return own;
+  if (own !== 'system') return own.matches;
   // The core compiles without the DOM lib, and matchMedia is missing outside a browser
   // (server rendering, tests): then there is no preference, so motion is not reduced.
   systemPreference ??= (globalThis as { matchMedia?: (query: string) => MotionPreference }).matchMedia?.(

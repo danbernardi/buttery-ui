@@ -186,6 +186,50 @@ describe('reduced motion: Springs', () => {
   });
 });
 
+describe("reduced motion: a Spring's own setting", () => {
+  it('reads a given setting instead of the engine one', async () => {
+    osPreference(true);
+    const { isReducedMotion, setReducedMotion } = await freshImport();
+    setReducedMotion(false);
+    expect(isReducedMotion(true)).toBe(true);
+    expect(isReducedMotion(false)).toBe(false);
+    expect(isReducedMotion({ matches: true })).toBe(true);
+    expect(isReducedMotion('system')).toBe(true);
+    expect(isReducedMotion()).toBe(false);
+  });
+
+  it('lets one Spring follow its own setting instead of the engine one', () => {
+    setReducedMotion(false);
+    const snappy = run('snappy');
+    expect(run('bouncy', { reducedMotionSetting: true })).toEqual(snappy);
+    setReducedMotion(true);
+    expect(Math.max(...run('bouncy', { reducedMotionSetting: false }))).toBeGreaterThan(110);
+  });
+
+  it('follows a live preference given to one Spring, from its next Target', () => {
+    setReducedMotion(false);
+    const preference = { matches: false };
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler, reducedMotion: 'instant', reducedMotionSetting: preference });
+    x.setTarget(100);
+    expect(x.value).toBe(0);
+    preference.matches = true;
+    x.setTarget(200);
+    expect(x.value).toBe(200);
+  });
+
+  it('coasts on the sticky deceleration when its own setting reduces motion', () => {
+    setReducedMotion(false);
+    const scheduler = createTestScheduler();
+    const own = spring(0, 'smooth', { scheduler, reducedMotionSetting: true });
+    const engine = spring(0, 'smooth', { scheduler });
+    own.coast({ velocity: 1000 });
+    setReducedMotion(true);
+    engine.coast({ velocity: 1000 });
+    expect(own.target).toBeCloseTo(engine.target, 9);
+  });
+});
+
 describe('reduced motion: Effects', () => {
   it('holds stretch and tilt neutral while their source moves', () => {
     setReducedMotion(true);

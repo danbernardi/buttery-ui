@@ -1,7 +1,7 @@
 import { decelerationRate, type Deceleration } from './deceleration.js';
 import { clamp, type Bounds } from './bounds.js';
 import { listeners } from './listeners.js';
-import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
+import { isReducedMotion, type ReducedMotionBehavior, type ReducedMotionSetting } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
 import { solveSpring, type PhysicsSetting } from './solver.js';
@@ -32,6 +32,13 @@ export interface SpringOptions {
    * content. It applies from each new Target. Defaults to `'snappy'`.
    */
   reducedMotion?: ReducedMotionBehavior;
+  /**
+   * The Reduced motion setting this Spring follows instead of the engine one (see
+   * `setReducedMotion`): `true` or `false` to force it, `'system'` for the OS preference, or a
+   * live `MotionPreference`, read at each new Target. The React `MotionProvider` uses it to
+   * override Reduced motion for one subtree. Defaults to the engine setting.
+   */
+  reducedMotionSetting?: ReducedMotionSetting;
 }
 
 /** Options for {@link Spring.setTarget}. */
@@ -222,11 +229,12 @@ export function spring(
     restDistance: givenRestDistance,
     restSpeed: givenRestSpeed,
     reducedMotion = 'snappy',
+    reducedMotionSetting,
   }: SpringOptions = {},
 ): Spring {
   const loop = loopFor(scheduler);
   /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
-  const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
+  const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion(reducedMotionSetting);
   /** The physics to move with under `setting`: the `snappy` Preset instead in Reduced motion. */
   const physicsFor = () => toPhysics(reduced('snappy') ? 'snappy' : setting);
   // The physics of the current curve.
@@ -397,7 +405,7 @@ export function spring(
       if (within !== x) return self.setTarget(within, { velocity: v });
       // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
       // its motion.
-      const r = decelerationRate(deceleration, reducedMotion !== 'keep' && isReducedMotion());
+      const r = decelerationRate(deceleration, reducedMotion !== 'keep' && isReducedMotion(reducedMotionSetting));
       const to = x + v / r;
       // Where it comes to Rest: at the bound it would cross, or at its Projection.
       const end = clamp(to, bounds);
