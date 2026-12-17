@@ -127,6 +127,8 @@ export interface Spring {
    * {@link SpringSetting}). A moving Spring continues from its current position and
    * velocity under the new setting, with no jump; it is not an
    * Interruption, so no event fires and the pending `setTarget` promise stays pending.
+   * The setting is read once, when given: to change it, call this again rather than
+   * changing the object passed.
    */
   setSetting(setting: SpringSetting): void;
   /**
@@ -201,13 +203,16 @@ const REST_FRACTION = 0.001;
 const REST_MIN = 1e-6;
 /** The default rest speed, in units per second, per unit of rest distance. */
 const REST_SPEED_RATIO = 10;
+/** The `snappy` Preset as physics: what a Spring moves with in Reduced motion. */
+const SNAPPY = /* @__PURE__ */ toPhysics('snappy');
 
 /**
  * Creates a Spring at Rest at `initial`.
  *
  * @param initial - The starting value, which is also the first Target.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
- *   `{ stiffness, damping, mass }` (see {@link SpringSetting}). Defaults to `'smooth'`.
+ *   `{ stiffness, damping, mass }` (see {@link SpringSetting}). Defaults to `'smooth'`. Read
+ *   once: change it later with {@link Spring.setSetting}.
  * @param options - Where frames come from, and Rest thresholds.
  *
  * @example
@@ -227,10 +232,12 @@ export function spring(
   const loop = loopFor(scheduler);
   /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
   const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
+  // `setting` as physics, converted once per setting rather than on every move.
+  let settingPhysics = toPhysics(setting);
   /** The physics to move with under `setting`: the `snappy` Preset instead in Reduced motion. */
-  const physicsFor = () => toPhysics(reduced('snappy') ? 'snappy' : setting);
+  const physicsFor = () => (reduced('snappy') ? SNAPPY : settingPhysics);
   // The physics of the current curve.
-  let physics = toPhysics(setting);
+  let physics = settingPhysics;
   // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
   // displacement from `target`, so a Shift moves only `target` and leaves the curve untouched.
   // In a spring move `target` is the Target; in a Coast it is the Projection (see `restAt`).
@@ -454,7 +461,7 @@ export function spring(
     setSetting(next) {
       // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
       // keeps gliding, and uses the new setting only for a spring move at its bound.
-      setting = next;
+      settingPhysics = toPhysics(next);
       if (!rate) restart(target);
     },
     shift(delta) {
