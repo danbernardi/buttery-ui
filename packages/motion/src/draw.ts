@@ -40,15 +40,18 @@ export type Dispose = () => void;
  */
 export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<S>) => void): Dispose {
   let live = true;
-  // One run per frame, however many sources moved: the loop queues the job once, and runs it
-  // after the Springs that moved it, in that same frame.
+  // One run per frame, however many sources moved: the first source to move queues the job,
+  // and the loop runs it after the Springs that moved it, in that same frame. Sources that move
+  // after it in that frame find it queued and do nothing more.
   const job: Redraw = {
     queued: false,
     run: () => {
       if (live) fn(sample(sources));
     },
   };
-  const unwatch = watchAll(sources, (loop) => loop.redraw(job));
+  const unwatch = watchAll(sources, (loop) => {
+    if (!job.queued) loop.redraw(job);
+  });
   fn(sample(sources));
   return () => {
     live = false;
