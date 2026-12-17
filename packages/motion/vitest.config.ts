@@ -7,7 +7,7 @@ export default defineConfig({
     // Plain Node, no DOM globals: the core must import and run without a browser.
     environment: 'node',
     include: ['src/**/*.test.ts'],
-    // gesture(), draggable(), autoSize() and layout() need real pointer events and layout: their tests run in the browser project
+    // gesture(), draggable(), autoSize(), layout() and useLayout() need real pointer events and layout: their tests run in the browser project
     // (vitest.browser.config.ts), which also measures their coverage.
     exclude: ['src/**/*.browser.test.ts'],
     coverage: {
@@ -20,6 +20,7 @@ export default defineConfig({
         'src/gestures/draggable.ts',
         'src/layout/auto-size.ts',
         'src/layout/layout.ts',
+        'src/react/use-layout.ts',
       ],
       reporter: ['text'],
       // The spring math, the frame loop and drawing are fully covered, and must stay so.
@@ -37,6 +38,10 @@ export default defineConfig({
         'src/effects.ts': full,
         'src/reduced.ts': full,
         'src/deceleration.ts': full,
+        'src/react/hooks.ts': full,
+        'src/react/internal.ts': full,
+        'src/react/provider.ts': full,
+        'src/react/use-presence.ts': full,
         'src/gestures/snap.ts': full,
         'src/gestures/rubber-band.ts': full,
       },

@@ -186,6 +186,13 @@ describe('reduced motion: Springs', () => {
   });
 });
 
+describe('reduced motion: one engine-wide setting', () => {
+  it('has no setting of its own on a Spring', () => {
+    // @ts-expect-error Reduced motion is engine-wide: a Spring has no setting of its own.
+    spring(0, 'bouncy', { scheduler: createTestScheduler(), reducedMotionSetting: true });
+  });
+});
+
 describe('reduced motion: Effects', () => {
   it('holds stretch and tilt neutral while their source moves', () => {
     setReducedMotion(true);

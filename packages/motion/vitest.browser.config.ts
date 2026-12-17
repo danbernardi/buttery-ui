@@ -24,16 +24,18 @@ export default defineConfig({
         'src/gestures/draggable.ts',
         'src/layout/auto-size.ts',
         'src/layout/layout.ts',
+        'src/react/use-layout.ts',
       ],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text'],
-      // gesture(), draggable(), autoSize() and layout() are tested in the real browser only, and fully.
+      // gesture(), draggable(), autoSize(), layout() and useLayout() are tested in the real browser only, and fully.
       thresholds: {
         'src/gestures/gesture.ts': full,
         'src/gestures/velocity.ts': full,
         'src/gestures/draggable.ts': full,
         'src/layout/auto-size.ts': full,
         'src/layout/layout.ts': full,
+        'src/react/use-layout.ts': full,
       },
     },
   },
