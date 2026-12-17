@@ -56,6 +56,20 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
   };
 }
 
+// CSS name of each property name seen so far, shared by every draw(): the conversion runs once
+// per name, not on every write. The set of names an app uses is small and fixed by its code.
+const cssNames = new Map<string, string>();
+
+/** Custom properties keep their name; camelCase ones become CSS names (backgroundColor → background-color). */
+function cssName(name: string): string {
+  let css = cssNames.get(name);
+  if (css === undefined) {
+    css = name.startsWith('--') ? name : name.replace(/[A-Z]/g, '-$&').toLowerCase();
+    cssNames.set(name, css);
+  }
+  return css;
+}
+
 /**
  * Connects an element to its sources: `fn` turns their values and velocities into a style
  * object, and the engine writes it to the element's inline style, at once and then at most
@@ -80,9 +94,7 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
  */
 export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (samples: Samples<S>) => Style): Dispose {
   let last: Record<string, string> = {};
-  // Custom properties keep their name; camelCase ones become CSS names (backgroundColor → background-color).
-  const write = (name: string, value: string) =>
-    element.style.setProperty(name.startsWith('--') ? name : name.replace(/[A-Z]/g, '-$&').toLowerCase(), value);
+  const write = (name: string, value: string) => element.style.setProperty(cssName(name), value);
   return onFrame(sources, (samples) => {
     const next: Record<string, string> = {};
     const style = fn(samples);
