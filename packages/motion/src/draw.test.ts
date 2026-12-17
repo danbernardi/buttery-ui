@@ -212,6 +212,80 @@ describe('draw and the frame loop', () => {
   );
 });
 
+describe('draw jobs in the frame loop', () => {
+  it('runs once in each frame a source moves, after every source stepped, even one started later', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, { stiffness: 100, damping: 20 }, { scheduler });
+    const calls: { time: number; x: number; y: number }[] = [];
+    onFrame({ x, y }, ({ x, y }) => calls.push({ time: scheduler.time, x: x.value, y: y.value }));
+    x.setTarget(100);
+    scheduler.frame();
+    scheduler.frame();
+    // y starts moving while x and the draw are already running.
+    y.setTarget(50);
+    while (scheduler.pendingFrames > 0) {
+      const before = calls.length;
+      scheduler.frame();
+      expect(calls.length - before).toBe(1);
+      expect(calls[calls.length - 1]).toEqual({ time: scheduler.time, x: x.value, y: y.value });
+    }
+    expect(calls[calls.length - 1]).toMatchObject({ x: 100, y: 50 });
+  });
+
+  it('does not run in a frame where none of its sources moved, and the loop stops once all are at Rest', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const still = spring(0, setting, { scheduler });
+    const fn = vi.fn();
+    onFrame({ still }, fn);
+    fn.mockClear();
+    x.setTarget(100);
+    scheduler.advance(500);
+    expect(fn).not.toHaveBeenCalled();
+    still.jump(5);
+    scheduler.frame();
+    expect(fn).toHaveBeenCalledTimes(1);
+    scheduler.advance(5000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('draws a source moved by another draw in the same frame', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, setting, { scheduler });
+    const seen: number[] = [];
+    onFrame({ x }, ({ x }) => {
+      if (x.value !== 0) y.jump(x.value);
+    });
+    onFrame({ y }, ({ y }) => seen.push(y.value));
+    x.jump(7);
+    scheduler.frame();
+    expect(seen).toEqual([0, 7]);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('runs the draws left after one that throws on the next frame', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    let fail = true;
+    onFrame({ x }, () => {
+      if (fail && x.value !== 0) throw new Error('broken callback');
+    });
+    const fn = vi.fn();
+    onFrame({ x }, fn);
+    fn.mockClear();
+    x.jump(1);
+    expect(() => scheduler.frame()).toThrow('broken callback');
+    expect(fn).not.toHaveBeenCalled();
+    fail = false;
+    scheduler.frame();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+});
+
 describe('onFrame', () => {
   it('keeps the frame loop running past a callback that throws, until it is disposed', () => {
     const scheduler = createTestScheduler();

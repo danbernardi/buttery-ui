@@ -1,3 +1,4 @@
+import type { Redraw } from './scheduler.js';
 import { sample, watchAll, type Samples, type Sources } from './source.js';
 
 export type { Samples, Sources };
@@ -39,13 +40,15 @@ export type Dispose = () => void;
  */
 export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<S>) => void): Dispose {
   let live = true;
-  // One job per frame, however many sources moved: the loop holds each job once, and a job
-  // started during a frame runs after the Springs that started it, in that same frame.
-  const job = () => {
-    if (live) fn(sample(sources));
-    return false;
+  // One run per frame, however many sources moved: the loop queues the job once, and runs it
+  // after the Springs that moved it, in that same frame.
+  const job: Redraw = {
+    queued: false,
+    run: () => {
+      if (live) fn(sample(sources));
+    },
   };
-  const unwatch = watchAll(sources, (loop) => loop.start(job));
+  const unwatch = watchAll(sources, (loop) => loop.redraw(job));
   fn(sample(sources));
   return () => {
     live = false;
