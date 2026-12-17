@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import type { SpringSetting } from '../index.js';
 import { layout, type Layout, type LayoutElement, type LayoutOptions } from '../layout/index.js';
-import { settingKey } from './internal.js';
+import { useSetting } from './internal.js';
 import { useMotionContext } from './provider.js';
 
 /**
@@ -49,22 +49,19 @@ export function useLayout(
   options: UseLayoutOptions = {},
 ): void {
   const { scheduler } = useMotionContext();
-  // The element followed, its Layout animation, and the setting it was last given.
-  const current = useRef<{ element: LayoutElement; animation: Layout; key?: string } | null>(null);
-  const key = settingKey(setting);
+  // The element followed, and its Layout animation.
+  const current = useRef<{ element: LayoutElement; animation: Layout } | null>(null);
+  // Before the effect below plays: a changed setting applies to the motion it starts.
+  useSetting(setting, () => current.current?.animation.delta);
   useLayoutEffect(() => {
     const element = ref.current;
     const last = current.current;
     if (last && last.element === element) {
-      if (last.key !== key) {
-        last.animation.delta.setSetting(setting ?? 'smooth');
-        last.key = key;
-      }
       void last.animation.play();
       return;
     }
     last?.animation.dispose();
-    current.current = element ? { element, animation: layout(element, setting, { scheduler, ...options }), key } : null;
+    current.current = element ? { element, animation: layout(element, setting, { scheduler, ...options }) } : null;
   });
   useLayoutEffect(
     () => () => {

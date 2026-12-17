@@ -11,6 +11,6 @@ export type { UseSpringOptions } from './hooks.js';
 export { useLayout } from './use-layout.js';
 export type { UseLayoutOptions } from './use-layout.js';
 export { usePresence } from './use-presence.js';
-export type { PresenceSpring } from './use-presence.js';
+export type { ExitMotion } from './use-presence.js';
 export { MotionProvider, useReducedMotion } from './provider.js';
 export type { MotionProviderProps } from './provider.js';

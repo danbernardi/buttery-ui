@@ -75,6 +75,11 @@ export interface Spring {
    */
   readonly target: number;
   /**
+   * Whether the Spring is at Rest: `false` from the call that starts it moving (`setTarget`,
+   * `coast`) until its `rest` event, and `true` again from then on, or from a Jump.
+   */
+  readonly atRest: boolean;
+  /**
    * Sets a new Target. A moving Spring continues from its current position and
    * velocity (a Retarget), so there is never a jump in motion.
    *
@@ -378,6 +383,9 @@ export function spring(
     },
     get target() {
       return restAt;
+    },
+    get atRest() {
+      return !moving;
     },
     setTarget(next, { velocity } = {}) {
       if (reduced('instant')) {
