@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { isReducedMotion, type MotionPreference, type SpringOptions, type SpringSetting } from '../index.js';
+import type { SpringOptions, SpringSetting } from '../index.js';
 import { useMotionContext } from './provider.js';
 
 /** A ref that always holds the value of the last commit (internal). */
@@ -46,19 +46,10 @@ export function useOwned<T>(create: () => T, release: (instance: T) => void): T 
   return instance;
 }
 
-/**
- * Spring options with the nearest provider's scheduler, and a live Reduced motion preference
- * that reads the provider's setting as of the last commit (internal).
- */
+/** Spring options with the nearest provider's scheduler (internal). */
 export function useSpringOptions(options: SpringOptions): SpringOptions {
-  const { scheduler, reducedMotion } = useMotionContext();
-  const setting = useLatest(reducedMotion);
-  const [preference] = useState<MotionPreference>(() => ({
-    get matches() {
-      return isReducedMotion(setting.current);
-    },
-  }));
-  return { scheduler, reducedMotionSetting: preference, ...options };
+  const { scheduler } = useMotionContext();
+  return { scheduler, ...options };
 }
 
 /** A key equal for equal settings, so a setting written inline is not a change every render (internal). */

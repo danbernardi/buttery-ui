@@ -145,7 +145,8 @@ function Drawer({ open }: { open: boolean }) {
 - `useSpring(target, setting?, options?)` and `useGroup(targets, setting?, options?)` start at Rest at their targets. When a render passes a different target, the Spring (or only the Group members whose target changed) Retargets. A different setting is taken mid-flight with no jump; an equal setting written as a new object is no change. They can still be driven directly (`setTarget`, `jump`, `coast`, `draggable()`). Options, and a Group's keys, are read on first render. Unmounting stops them where they are, and a pending move resolves `{ finished: false }`.
 - `useDerive(sources, fn)` uses the latest `fn` whenever it recomputes, and is disposed on unmount. Its sources are read on first render.
 - `useDraw(ref, sources, fn)` draws at once, at most once per frame a source moved, and again after every commit, so `fn` can use props and state. A property `fn` no longer returns is removed. It stops on unmount.
-- `MotionProvider` sets `reducedMotion` (`true`, `false`, `'system'` or a `MotionPreference`) and `scheduler` for its subtree. Nested providers inherit what they don't set. Springs read the provider's Reduced motion from their next Target, so an in-app switch applies to Springs already on screen. `useReducedMotion()` reads it and re-renders when the OS preference changes.
+- Reduced motion is one engine-wide setting, meant to be set once at the app root. `MotionProvider`'s `reducedMotion` prop (`true`, `false`, `'system'` or a `MotionPreference`) calls `setReducedMotion` for the whole engine once the provider mounts and whenever the prop changes, and puts the engine back to `'system'` (the default) when the provider unmounts. Leave the prop out to leave the engine setting alone. It is not scoped to the provider's subtree: there is no per-subtree, per-Group or per-Spring override. Springs read it from their next Target, so an in-app switch applies to Springs already on screen. `useReducedMotion()` reports the engine-wide value and re-renders when a provider changes it or the OS preference changes.
+- `MotionProvider`'s `scheduler` prop applies to the hooks in its subtree; nested providers inherit it unless they set their own.
 
 #### Layout animation and Presence
 
@@ -192,7 +193,7 @@ render(
 act(() => scheduler.advance(1000));
 ```
 
-The core, gestures and layout entries never import React. To override Reduced motion for one Spring outside React, use the `reducedMotionSetting` option of `spring()` and `group()`.
+The core, gestures and layout entries never import React. Outside React, set Reduced motion once for the whole engine with `setReducedMotion()`.
 
 ### Testing without real time
 

@@ -18,8 +18,8 @@ import { settingKey, useLatest, useOwned, useSpringOptions } from './internal.js
 
 /**
  * Options for {@link useSpring} and {@link useGroup}: the same as `spring()`'s, read once, when
- * the Spring is created. `scheduler` defaults to the nearest `MotionProvider`'s, and Reduced
- * motion follows that provider unless `reducedMotionSetting` is given.
+ * the Spring is created. `scheduler` defaults to the nearest `MotionProvider`'s. Reduced
+ * motion follows the engine-wide setting (set once, at the app root).
  */
 export type UseSpringOptions = SpringOptions;
 
