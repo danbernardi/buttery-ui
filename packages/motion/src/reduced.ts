@@ -29,13 +29,19 @@ export type ReducedMotionSetting = boolean | 'system' | MotionPreference;
 export type ReducedMotionBehavior = 'snappy' | 'instant' | 'keep';
 
 let setting: ReducedMotionSetting = 'system';
-// The OS preference, looked up the first time it is needed, never at import.
-let systemPreference: MotionPreference | undefined;
+/** The part of a `MediaQueryList` the OS preference is read from. */
+interface SystemPreference extends MotionPreference {
+  addEventListener(type: 'change', listener: () => void): void;
+}
+// The OS preference: read, and its listener attached, the first time it is needed, never at
+// import; kept current from then on by the media query's `change` event.
+let systemReduced: boolean | undefined;
 
 /**
  * Sets Reduced motion for the whole engine: follow the OS (the default), force it on or off,
  * or follow a given {@link MotionPreference}. It applies to every Spring from its next Target
- * (a move already under way finishes as it started), and to every Effect at once.
+ * (a move already under way finishes as it started), and to every Effect at once. Under
+ * `'system'`, a change in the OS is followed the same way, at once, with no reload.
  *
  * @param next - `'system'`, `true`, `false` or a {@link MotionPreference}
  *   (see {@link ReducedMotionSetting}).
@@ -50,8 +56,11 @@ export function setReducedMotion(next: ReducedMotionSetting): void {
 
 /**
  * Whether Reduced motion is in effect right now, from the setting given to
- * {@link setReducedMotion} (by default, the OS preference, read live). Recipes use it to
- * replace large spatial transitions with fades.
+ * {@link setReducedMotion} (by default, the OS preference). Recipes use it to replace large
+ * spatial transitions with fades.
+ *
+ * The OS preference is read once, on first use, then kept current by its `change` event: a
+ * change in the OS is followed at once, mid-animation too, with no reload.
  *
  * Safe without a browser: where there is no OS preference to read, it is `false`.
  *
@@ -62,10 +71,19 @@ export function setReducedMotion(next: ReducedMotionSetting): void {
 export function isReducedMotion(): boolean {
   if (typeof setting === 'boolean') return setting;
   if (setting !== 'system') return setting.matches;
+  return (systemReduced ??= watchSystem());
+}
+
+/**
+ * Reads the OS preference and keeps {@link systemReduced} current from the media query's
+ * `change` event, so hot paths read a plain field instead of calling into the browser.
+ */
+function watchSystem(): boolean {
   // The core compiles without the DOM lib, and matchMedia is missing outside a browser
   // (server rendering, tests): then there is no preference, so motion is not reduced.
-  systemPreference ??= (globalThis as { matchMedia?: (query: string) => MotionPreference }).matchMedia?.(
+  const query = (globalThis as { matchMedia?: (query: string) => SystemPreference }).matchMedia?.(
     '(prefers-reduced-motion: reduce)',
-  ) ?? { matches: false };
-  return systemPreference.matches;
+  );
+  query?.addEventListener('change', () => (systemReduced = query.matches));
+  return query?.matches ?? false;
 }
