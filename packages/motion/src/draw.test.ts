@@ -101,6 +101,40 @@ describe('draw', () => {
     expect(el.style.backgroundColor).toBe('green');
   });
 
+  it('passes setProperty CSS names for camelCase properties, custom names unchanged, and removals as an empty string', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    // Two elements drawing the same names: every draw() writes them the same way.
+    const elements = [document.createElement('div'), document.createElement('div')];
+    const spies = elements.map((el) => vi.spyOn(el.style, 'setProperty'));
+    for (const el of elements) {
+      draw(el, { x }, ({ x }) =>
+        x.value === 0
+          ? { backgroundColor: 'red', borderTopLeftRadius: '4px', '--Mixed-Case': 'kept', opacity: 0 }
+          : { backgroundColor: 'green', opacity: 1 },
+      );
+    }
+    for (const setProperty of spies) {
+      expect(setProperty.mock.calls).toEqual([
+        ['background-color', 'red'],
+        ['border-top-left-radius', '4px'],
+        ['--Mixed-Case', 'kept'],
+        ['opacity', '0'],
+      ]);
+      setProperty.mockClear();
+    }
+    x.setTarget(1);
+    scheduler.frame();
+    for (const setProperty of spies) {
+      expect(setProperty.mock.calls).toEqual([
+        ['border-top-left-radius', ''],
+        ['--Mixed-Case', ''],
+        ['background-color', 'green'],
+        ['opacity', '1'],
+      ]);
+    }
+  });
+
   it('removes a property fn stops returning, or returns as undefined', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });
