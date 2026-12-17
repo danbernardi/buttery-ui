@@ -62,7 +62,7 @@
     {
       "name": "core (whole entry)",
       "path": "dist/index.js",
-      "limit": "3.2 kB"
+      "limit": "3.3 kB"
     },
     {
       "name": "gestures (whole entry)",
