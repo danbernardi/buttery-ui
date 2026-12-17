@@ -163,6 +163,25 @@ describe('spring', () => {
     expect(scheduler.pendingFrames).toBe(0);
   });
 
+  it.each(regimes)('moves with the new setting from the moment it changes mid-flight: %s', (_, setting) => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, 'gentle', { scheduler });
+    const unchanged = spring(0, 'gentle', { scheduler });
+    s.setTarget(100);
+    unchanged.setTarget(100);
+    scheduler.advance(50);
+    s.setSetting(setting);
+    // From here it moves as a Spring with the new setting, started where this one is now.
+    const reference = spring(s.value, setting, { scheduler });
+    reference.setTarget(100, { velocity: s.velocity });
+    for (let i = 0; i < 10; i++) {
+      scheduler.frame();
+      expect(s.value).toBeCloseTo(reference.value, 9);
+      expect(s.velocity).toBeCloseTo(reference.velocity, 9);
+    }
+    expect(s.value).not.toBeCloseTo(unchanged.value, 3);
+  });
+
   it('moves again from a Jump when given a new Target', () => {
     const scheduler = createTestScheduler();
     const s = spring(0, springy, { scheduler });

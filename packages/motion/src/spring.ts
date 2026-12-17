@@ -4,7 +4,7 @@ import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
-import { solveSpring, type PhysicsSetting } from './solver.js';
+import { curveFor, solveCurve, type PhysicsSetting } from './solver.js';
 import { moved } from './source.js';
 
 export type { PhysicsSetting };
@@ -229,8 +229,8 @@ export function spring(
   const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
   /** The physics to move with under `setting`: the `snappy` Preset instead in Reduced motion. */
   const physicsFor = () => toPhysics(reduced('snappy') ? 'snappy' : setting);
-  // The physics of the current curve.
-  let physics = toPhysics(setting);
+  // The constants of the current curve, computed once when it starts.
+  let curve = curveFor(toPhysics(setting));
   // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
   // displacement from `target`, so a Shift moves only `target` and leaves the curve untouched.
   // In a spring move `target` is the Target; in a Coast it is the Projection (see `restAt`).
@@ -261,7 +261,7 @@ export function spring(
    * Target, plus how far its velocity alone would carry it (velocity over the undamped angular
    * frequency).
    */
-  const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / Math.sqrt(physics.stiffness / (physics.mass ?? 1)));
+  const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / curve.w0);
   // Resolves the promise of the Target being moved to, if any.
   let pending: ((result: SpringResult) => void) | undefined;
   /** Hands back the pending promise's resolver, leaving none pending. */
@@ -299,7 +299,7 @@ export function spring(
       t0 = crossAt;
       rate = 0;
       crossAt = Infinity;
-      physics = physicsFor();
+      curve = curveFor(physicsFor());
       settleSpring();
     }
     const t = Math.max(0, time - t0) / 1000;
@@ -307,7 +307,7 @@ export function spring(
       const d = d0 * Math.exp(-rate * t);
       return { value: target + d, velocity: -rate * d };
     }
-    const { position, velocity } = solveSpring(physics, d0, v0, t);
+    const { position, velocity } = solveCurve(curve, d0, v0, t);
     return { value: target + position, velocity };
   };
 
@@ -318,7 +318,7 @@ export function spring(
   const restart = (to: number, velocity?: number) => {
     const time = loop.time();
     const motion = sample(time);
-    physics = physicsFor();
+    curve = curveFor(physicsFor());
     d0 = motion.value - to;
     v0 = velocity ?? motion.velocity;
     t0 = time;
