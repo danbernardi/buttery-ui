@@ -16,6 +16,8 @@
     "motion:test:browser": "pnpm --filter @buttery-ui/motion test:browser --run --coverage",
     "motion:size": "pnpm --filter @buttery-ui/motion size",
     "motion:smoke": "pnpm --filter @buttery-ui/motion smoke",
+    "motion:bench": "pnpm --filter @buttery-ui/motion bench",
+    "motion:bench:baseline": "pnpm --filter @buttery-ui/motion bench:baseline",
     "motion:stress": "pnpm motion:build && pnpm --filter @buttery-ui/motion-stress start",
     "motion:stress:dev": "pnpm motion:build && pnpm --filter @buttery-ui/motion-stress dev",
     "changeset": "changeset",

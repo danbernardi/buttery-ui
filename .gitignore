@@ -26,3 +26,6 @@ storybook-static
 coverage
 # Vitest browser mode failure screenshots
 .vitest
+
+# Microbenchmark runs (packages/motion/bench); the committed baseline is bench/baseline.json
+packages/motion/bench/results
