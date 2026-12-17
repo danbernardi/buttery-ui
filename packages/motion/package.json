@@ -18,7 +18,8 @@
     "interruptible",
     "gesture",
     "drag",
-    "layout-animation"
+    "layout-animation",
+    "react"
   ],
   "type": "module",
   "sideEffects": false,
@@ -34,6 +35,10 @@
     "./layout": {
       "types": "./dist/layout/index.d.ts",
       "import": "./dist/layout/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -78,15 +83,37 @@
       "path": "dist/layout/index.js",
       "import": "{ layout }",
       "limit": "2.9 kB"
+    },
+    {
+      "name": "react (whole entry)",
+      "path": "dist/react/index.js",
+      "ignore": [
+        "react"
+      ],
+      "limit": "3.3 kB"
     }
   ],
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@size-limit/preset-small-lib": "^14.3.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",
     "jsdom": "^31.2.0",
     "playwright": "^1.66.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "size-limit": "^14.3.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

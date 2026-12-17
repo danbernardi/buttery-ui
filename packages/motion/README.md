@@ -6,7 +6,7 @@ Every motion is a **Spring**, a number whose position and velocity are known at 
 
 - Zero runtime dependencies, ES modules with type declarations
 - No import side effects, and no browser globals touched at import: safe in server rendering
-- Three entry points, each within a size budget checked in CI
+- Four entry points, each within a size budget checked in CI. React is an optional peer dependency, used only by `@buttery-ui/motion/react`
 
 > **0.x:** the API may still change between minor versions. Each change is listed in the [changelog](./CHANGELOG.md).
 
@@ -22,6 +22,7 @@ npm install @buttery-ui/motion
 | `@buttery-ui/motion`          | Springs, Groups, `draw()`, Derived values, Effects, Presets, Reduced motion, Time scale |
 | `@buttery-ui/motion/gestures` | `gesture()`, `draggable()`, Snap points, Rubber band, Projection                       |
 | `@buttery-ui/motion/layout`   | `autoSize()` and `layout()`: Springs that follow an element's measured layout          |
+| `@buttery-ui/motion/react`    | Hooks (`useSpring`, `useGroup`, `useDerive`, `useDraw`, `useReducedMotion`) and `MotionProvider` |
 
 ## Concepts
 
@@ -121,6 +122,45 @@ item.delta.setTarget({ x: 0, y: 0 });
 
 `layout()` ignores scrolling: scrolling the page, or a container the element sits in, between `snapshot()` and `play()` plays no motion, and with a real layout change only that change is animated. At each measurement it sums the scroll offsets of the page and of every ancestor (one that doesn't scroll adds 0), up to a `position: fixed` element; an absolutely positioned element is followed to its `offsetParent`, so a container between it and the element it is placed in doesn't count. `box` is still the viewport box measured last: where the element is on screen, which a scroll moves. Known limitations: a `position: sticky` element really moves within its container while stuck, so a scroll while it is stuck plays as a layout change; and an ancestor with a `transform`, `filter` or `contain` becomes the containing block of an absolute or fixed element inside it, which `layout()` doesn't account for (e.g. a `fixed` element inside a transformed ancestor scrolls with the page, but is treated as fixed).
 
+### `@buttery-ui/motion/react`: hooks
+
+A thin layer over the public API. Each hook keeps its Spring, Group or Derived value for the component's life (the same instance on every render, Strict Mode included) and cleans up on unmount. Motion never re-renders: `useDraw()` writes styles outside React's render cycle, as `draw()` does.
+
+```tsx
+import { useDerive, useDraw, useReducedMotion, useSpring } from '@buttery-ui/motion/react';
+
+function Drawer({ open }: { open: boolean }) {
+  const ref = useRef<HTMLElement>(null);
+  const reduced = useReducedMotion();
+  // A new `open` Retargets from where it is, keeping its velocity: toggle it mid-flight freely.
+  const x = useSpring(open ? 0 : -320, 'snappy');
+  const shade = useDerive({ x }, ({ x }) => 1 + x.value / 320);
+  useDraw(ref, { x, shade }, ({ x, shade }) =>
+    reduced ? { opacity: shade.value } : { transform: `translateX(${x.value}px)` },
+  );
+  return <nav ref={ref} />;
+}
+```
+
+- `useSpring(target, setting?, options?)` and `useGroup(targets, setting?, options?)` start at Rest at their targets. When a render passes a different target, the Spring (or only the Group members whose target changed) Retargets. A different setting is taken mid-flight with no jump; an equal setting written as a new object is no change. They can still be driven directly (`setTarget`, `jump`, `coast`, `draggable()`). Options, and a Group's keys, are read on first render. Unmounting stops them where they are, and a pending move resolves `{ finished: false }`.
+- `useDerive(sources, fn)` uses the latest `fn` whenever it recomputes, and is disposed on unmount. Its sources are read on first render.
+- `useDraw(ref, sources, fn)` draws at once, at most once per frame a source moved, and again after every commit, so `fn` can use props and state. A property `fn` no longer returns is removed. It stops on unmount.
+- `MotionProvider` sets `reducedMotion` (`true`, `false`, `'system'` or a `MotionPreference`) and `scheduler` for its subtree. Nested providers inherit what they don't set. Springs read the provider's Reduced motion from their next Target, so an in-app switch applies to Springs already on screen. `useReducedMotion()` reads it and re-renders when the OS preference changes.
+
+Component tests pass a test scheduler through the provider:
+
+```tsx
+const scheduler = createTestScheduler();
+render(
+  <MotionProvider scheduler={scheduler}>
+    <Drawer open />
+  </MotionProvider>,
+);
+act(() => scheduler.advance(1000));
+```
+
+The core, gestures and layout entries never import React. To override Reduced motion for one Spring outside React, use the `reducedMotionSetting` option of `spring()` and `group()`.
+
 ### Testing without real time
 
 Every Spring takes a `scheduler`. `createTestScheduler()` moves only when you advance it, in virtual time, and runs in plain Node with no DOM:
@@ -142,11 +182,12 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
 | `@buttery-ui/motion` (whole entry)                       | 2.90 kB | 2.9 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.94 kB | 2 kB   |
-| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.00 kB | 2.1 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 2.84 kB | 2.9 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 1.96 kB | 2 kB   |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.03 kB | 2.1 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 2.88 kB | 2.9 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 3.20 kB | 3.3 kB |
 
-Each layout size includes the core it builds on. A bundler that tree-shakes ships only what you import.
+Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
 ## Docs in your editor
 
