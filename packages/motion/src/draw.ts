@@ -70,12 +70,6 @@ function cssName(name: string): string {
   return css;
 }
 
-/** A property's value as `fn` last returned it, and the string written for it (none yet when new). */
-interface Written {
-  value: string | number;
-  text: string | undefined;
-}
-
 /**
  * Connects an element to its sources: `fn` turns their values and velocities into a style
  * object, and the engine writes it to the element's inline style, at once and then at most
@@ -99,31 +93,30 @@ interface Written {
  * }));
  */
 export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (samples: Samples<S>) => Style): Dispose {
-  // What was last written, by property name: the value fn returned and its string. Kept across
-  // frames, so a frame builds no object of its own; an entry is made only for a new property.
-  const written = new Map<string, Written>();
+  // What was last written, by property name: the value fn returned, and the string written for
+  // it. Kept across frames, so a frame builds no object of its own.
+  const values: Record<string, string | number> = {};
+  const texts: Record<string, string> = {};
   const write = (name: string, value: string) => element.style.setProperty(cssName(name), value);
   return onFrame(sources, (samples) => {
     const style = fn(samples);
     // A property no longer returned (or returned as undefined) is written as '', which removes it.
-    for (const name of written.keys()) {
+    for (const name in texts) {
       if (style[name] === undefined) {
-        written.delete(name);
+        delete values[name];
+        delete texts[name];
         write(name, '');
       }
     }
     for (const name in style) {
       const value = style[name];
-      if (value === undefined) continue;
-      let last = written.get(name);
       // A value equal to the last one needs no string; one of another type (1 and '1') may
       // still give the same string.
-      if (last?.value === value) continue;
+      if (value === undefined || values[name] === value) continue;
+      values[name] = value;
       const text = String(value);
-      if (last === undefined) written.set(name, (last = { value, text: undefined }));
-      last.value = value;
-      if (text !== last.text) {
-        last.text = text;
+      if (texts[name] !== text) {
+        texts[name] = text;
         write(name, text);
       }
     }
