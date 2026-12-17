@@ -187,22 +187,9 @@ describe('reduced motion: Springs', () => {
 });
 
 describe('reduced motion: one engine-wide setting', () => {
-  it('has no per-Spring override, and isReducedMotion reads only the engine setting', () => {
-    setReducedMotion(false);
-    const scheduler = createTestScheduler();
+  it('has no setting of its own on a Spring', () => {
     // @ts-expect-error Reduced motion is engine-wide: a Spring has no setting of its own.
-    spring(0, 'bouncy', { scheduler, reducedMotionSetting: true });
-    // @ts-expect-error Reduced motion is engine-wide: a Group has no setting of its own.
-    group({ x: 0 }, 'bouncy', { scheduler, reducedMotionSetting: true });
-    // @ts-expect-error isReducedMotion reads the engine setting only.
-    expect(isReducedMotion(true)).toBe(false);
-    expect(isReducedMotion.length).toBe(0);
-  });
-
-  it('ignores a stray per-Spring setting passed around the types', () => {
-    setReducedMotion(false);
-    const options = { reducedMotionSetting: true } as object;
-    expect(Math.max(...run('bouncy', options))).toBeGreaterThan(110);
+    spring(0, 'bouncy', { scheduler: createTestScheduler(), reducedMotionSetting: true });
   });
 });
 

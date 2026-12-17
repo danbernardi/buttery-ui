@@ -14,7 +14,7 @@ import {
   type SpringSetting,
   type Style,
 } from '../index.js';
-import { settingKey, useLatest, useOwned, useSpringOptions } from './internal.js';
+import { useLatest, useOwned, useOwnedMotion, useSpringOptions } from './internal.js';
 
 /**
  * Options for {@link useSpring} and {@link useGroup}: the same as `spring()`'s, read once, when
@@ -50,15 +50,7 @@ export type UseSpringOptions = SpringOptions;
  */
 export function useSpring(target: number, setting?: SpringSetting, options: UseSpringOptions = {}): Spring {
   const springOptions = useSpringOptions(options);
-  const x = useOwned(
-    () => spring(target, setting, springOptions),
-    (stopped) => stopped.jump(stopped.value),
-  );
-  const latestSetting = useLatest(setting);
-  const key = settingKey(setting);
-  useEffect(() => {
-    x.setSetting(latestSetting.current ?? 'smooth');
-  }, [x, key, latestSetting]);
+  const x = useOwnedMotion(() => spring(target, setting, springOptions), (x) => [x], setting);
   useEffect(() => {
     if (x.target !== target) x.setTarget(target);
   }, [x, target]);
@@ -90,20 +82,15 @@ export function useGroup<K extends string>(
   options: UseSpringOptions = {},
 ): Group<K> {
   const springOptions = useSpringOptions(options);
-  const box = useOwned(
+  const box = useOwnedMotion(
     () => group(targets, setting, springOptions),
-    (stopped) => {
-      for (const member of Object.values<Spring>(stopped.springs)) member.jump(member.value);
-    },
+    (box) => Object.values<Spring>(box.springs),
+    setting,
   );
-  const latest = useLatest({ setting, targets });
-  const key = settingKey(setting);
-  useEffect(() => {
-    box.setSetting(latest.current.setting ?? 'smooth');
-  }, [box, key, latest]);
+  const latest = useLatest(targets);
   const targetsKey = JSON.stringify(targets);
   useEffect(() => {
-    const next = latest.current.targets;
+    const next = latest.current;
     const changed: Partial<Record<K, number>> = {};
     let any = false;
     for (const name in box.springs) {

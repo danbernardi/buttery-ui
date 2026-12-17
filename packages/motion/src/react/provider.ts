@@ -48,10 +48,8 @@ export interface MotionProviderProps {
  * and, for its subtree, the scheduler motion hooks use. Optional: with no provider, hooks
  * follow the engine setting and use the browser's animation frame.
  *
- * `reducedMotion` is not scoped to the subtree: it calls `setReducedMotion` for the whole
- * engine once mounted and when it changes, and puts the engine back to `'system'` on unmount.
- * There is no per-subtree or per-Spring override. `scheduler` is scoped: nested providers
- * inherit it from the outer one unless they set their own.
+ * `reducedMotion` sets the one engine-wide setting (see the prop). `scheduler` is scoped to the
+ * subtree: nested providers inherit it from the outer one unless they set their own.
  *
  * @example
  * // An in-app "reduce motion" switch, at the app root.
