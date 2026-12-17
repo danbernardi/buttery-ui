@@ -4,7 +4,7 @@ import { listeners } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
-import { solveSpring, type PhysicsSetting } from './solver.js';
+import { curveFor, solveCurve, type PhysicsSetting } from './solver.js';
 import { moved, watchers, type Watchable } from './source.js';
 
 export type { PhysicsSetting };
@@ -203,8 +203,8 @@ const REST_FRACTION = 0.001;
 const REST_MIN = 1e-6;
 /** The default rest speed, in units per second, per unit of rest distance. */
 const REST_SPEED_RATIO = 10;
-/** The `snappy` Preset as physics: what a Spring moves with in Reduced motion. */
-const SNAPPY = /* @__PURE__ */ toPhysics('snappy');
+/** The curve constants of the `snappy` Preset: what a Spring moves with in Reduced motion. */
+const SNAPPY = /* @__PURE__ */ curveFor(toPhysics('snappy'));
 
 /**
  * Creates a Spring at Rest at `initial`.
@@ -232,12 +232,12 @@ export function spring(
   const loop = loopFor(scheduler);
   /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
   const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
-  // `setting` as physics, converted once per setting rather than on every move.
-  let settingPhysics = toPhysics(setting);
-  /** The physics to move with under `setting`: the `snappy` Preset instead in Reduced motion. */
-  const physicsFor = () => (reduced('snappy') ? SNAPPY : settingPhysics);
-  // The physics of the current curve.
-  let physics = settingPhysics;
+  // The curve constants of `setting`, computed once per setting rather than on every move.
+  let settingCurve = curveFor(toPhysics(setting));
+  /** The curve constants to move with under `setting`: the `snappy` Preset's in Reduced motion. */
+  const curveNow = () => (reduced('snappy') ? SNAPPY : settingCurve);
+  // The constants of the current curve.
+  let curve = settingCurve;
   // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
   // displacement from `target`, so a Shift moves only `target` and leaves the curve untouched.
   // In a spring move `target` is the Target; in a Coast it is the Projection (see `restAt`).
@@ -268,7 +268,7 @@ export function spring(
    * Target, plus how far its velocity alone would carry it (velocity over the undamped angular
    * frequency).
    */
-  const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / Math.sqrt(physics.stiffness / (physics.mass ?? 1)));
+  const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / curve.w0);
   // Resolves the promise of the Target being moved to, if any.
   let pending: ((result: SpringResult) => void) | undefined;
   /** Hands back the pending promise's resolver, leaving none pending. */
@@ -322,7 +322,7 @@ export function spring(
       t0 = crossAt;
       rate = 0;
       crossAt = Infinity;
-      physics = physicsFor();
+      curve = curveNow();
       settleSpring();
     }
     const t = Math.max(0, time - t0) / 1000;
@@ -332,7 +332,7 @@ export function spring(
       sampled.velocity = -rate * d;
       return;
     }
-    const { position, velocity } = solveSpring(physics, d0, v0, t);
+    const { position, velocity } = solveCurve(curve, d0, v0, t);
     sampled.value = target + position;
     sampled.velocity = velocity;
   };
@@ -344,7 +344,7 @@ export function spring(
   const restart = (to: number, velocity?: number) => {
     const time = loop.time();
     sample(time);
-    physics = physicsFor();
+    curve = curveNow();
     d0 = sampled.value - to;
     v0 = velocity ?? sampled.velocity;
     t0 = time;
@@ -461,7 +461,7 @@ export function spring(
     setSetting(next) {
       // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
       // keeps gliding, and uses the new setting only for a spring move at its bound.
-      settingPhysics = toPhysics(next);
+      settingCurve = curveFor(toPhysics(next));
       if (!rate) restart(target);
     },
     shift(delta) {

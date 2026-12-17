@@ -175,6 +175,30 @@ describe('reduced motion: Springs', () => {
     expect(x.value).toBeCloseTo(snappy.value, 9);
   });
 
+  it('moves with the snappy Preset from the first Target after reduced motion turns on, and as set after it turns off', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'bouncy', { scheduler });
+    /** Checks that `x`, just given `target`, moves as a Spring with `setting` started where it is. */
+    const movesAs = (setting: SpringSetting, target: number) => {
+      const reference = spring(x.value, setting, { scheduler, reducedMotion: 'keep' });
+      reference.setTarget(target, { velocity: x.velocity });
+      for (let i = 0; i < 3; i++) {
+        scheduler.frame();
+        expect(x.value).toBeCloseTo(reference.value, 9);
+        expect(x.velocity).toBeCloseTo(reference.velocity, 9);
+      }
+    };
+    setReducedMotion(false);
+    x.setTarget(100);
+    movesAs('bouncy', 100);
+    setReducedMotion(true);
+    x.setTarget(200);
+    movesAs('snappy', 200);
+    setReducedMotion(false);
+    x.setTarget(0);
+    movesAs('bouncy', 0);
+  });
+
   it("jumps straight to each Target with 'instant', finished at once and with no motion", async () => {
     setReducedMotion(true);
     const scheduler = createTestScheduler();
