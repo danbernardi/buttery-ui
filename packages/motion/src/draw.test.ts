@@ -62,6 +62,31 @@ describe('draw', () => {
     expect(el.style.transform).toBe('translate(100px, -50px) scale(2)');
   });
 
+  it('writes once a frame with every source current while several move, and still writes when only one moves', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, setting, { scheduler });
+    const written: string[] = [];
+    const el = { style: { setProperty: (_name: string, value: string) => written.push(value) } };
+    draw(el, { x, y }, ({ x, y }) => ({ transform: `${x.value} ${y.value}` }));
+    x.setTarget(100);
+    y.setTarget(-50);
+    scheduler.frame();
+    expect(written.splice(0)).toEqual(['0 0', `${x.value} ${y.value}`]);
+    expect(x.value).not.toBe(0);
+    scheduler.advance(5000);
+    expect(scheduler.pendingFrames).toBe(0);
+    written.length = 0;
+
+    // Only y moves: the draw is told by y alone, and still writes every frame.
+    y.setTarget(20);
+    while (scheduler.pendingFrames > 0) {
+      scheduler.frame();
+      expect(written.splice(0)).toEqual([`100 ${y.value}`]);
+    }
+    expect(y.value).toBe(20);
+  });
+
   it('writes only the properties that changed since the last write', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });

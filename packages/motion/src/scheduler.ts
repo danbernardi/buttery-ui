@@ -145,7 +145,11 @@ export interface Loop {
   time(): number;
   /** Runs `job` every frame until it returns false. */
   start(job: Job): void;
-  /** Runs `job` once, in this frame if one is running (after the Springs), else in the next. */
+  /**
+   * Runs `job` once, in this frame if one is running (after the Springs), else in the next.
+   * Only for a job not already `queued`: the caller checks, so a source that moves after the
+   * first in the same frame costs one flag read and no call.
+   */
   redraw(job: Redraw): void;
 }
 
@@ -251,11 +255,9 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
       request();
     },
     redraw(job) {
-      if (!job.queued) {
-        job.queued = true;
-        draws.push(job);
-        request();
-      }
+      job.queued = true;
+      draws.push(job);
+      request();
     },
     get timeScale() {
       return scale;
