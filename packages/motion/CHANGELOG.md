@@ -1,5 +1,13 @@
 # @buttery-ui/motion
 
+## 0.3.0
+
+### Minor Changes
+
+- 645a475: New entry point `@buttery-ui/motion/react`: `useSpring`, `useGroup`, `useDerive`, `useDraw` and `useReducedMotion`, and a `MotionProvider`, mounted once at the app root, that sets the engine-wide Reduced motion setting from React state (restoring `'system'` on unmount) and can pass in a scheduler for its subtree (such as a test scheduler for component tests). Hooks keep one instance for the component's life, Retarget when a render passes a new target, take a new setting mid-flight with no jump, and never re-render per frame. React is an optional peer dependency, used by this entry only.
+- 5f3d9c6: `@buttery-ui/motion/react` gains `useLayout` and `usePresence`. `useLayout(ref, setting?, options?)` measures an element after every commit and plays a Layout animation for any change in its Layout box, with no manual snapshot: a change mid-animation is a Shift, and scrolling plays nothing. `usePresence(open, springs)` keeps a subtree mounted after `open` turns `false` until the given Springs and Groups reach Rest, then unmounts it with one re-render; opening again mid-exit keeps it mounted. Neither re-renders per frame. The React entry's size budget rises to 4.1 kB.
+- 3177a9a: Springs and Groups gain `atRest`, which reads whether they are at Rest now (for a Group, every member). `usePresence` waits on it, and its parameter type is named `ExitMotion`. `useDerive` no longer leaves a Derived value subscribed when React throws a render away (Strict Mode's second call, a render that never commits). The core entry's size budget rises to 3 kB.
+
 ## 0.2.0
 
 ### Minor Changes
