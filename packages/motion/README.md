@@ -124,7 +124,7 @@ item.delta.setTarget({ x: 0, y: 0 });
 
 ### `@buttery-ui/motion/react`: hooks
 
-A thin layer over the public API. Each hook keeps its Spring, Group or Derived value for the component's life (the same instance on every render, Strict Mode included) and cleans up on unmount. Motion never re-renders: `useDraw()` writes styles outside React's render cycle, as `draw()` does.
+A thin layer over the public API: `useSpring`, `useGroup`, `useDerive`, `useDraw`, `useLayout`, `usePresence`, `useReducedMotion` and `MotionProvider`. Each hook keeps its Spring, Group or Derived value for the component's life (the same instance on every render, Strict Mode included) and cleans up on unmount. Motion never re-renders: `useDraw()` writes styles outside React's render cycle, as `draw()` does.
 
 ```tsx
 import { useDerive, useDraw, useReducedMotion, useSpring } from '@buttery-ui/motion/react';
@@ -146,6 +146,39 @@ function Drawer({ open }: { open: boolean }) {
 - `useDerive(sources, fn)` uses the latest `fn` whenever it recomputes, and is disposed on unmount. Its sources are read on first render.
 - `useDraw(ref, sources, fn)` draws at once, at most once per frame a source moved, and again after every commit, so `fn` can use props and state. A property `fn` no longer returns is removed. It stops on unmount.
 - `MotionProvider` sets `reducedMotion` (`true`, `false`, `'system'` or a `MotionPreference`) and `scheduler` for its subtree. Nested providers inherit what they don't set. Springs read the provider's Reduced motion from their next Target, so an in-app switch applies to Springs already on screen. `useReducedMotion()` reads it and re-renders when the OS preference changes.
+
+#### Layout animation and Presence
+
+`useLayout(ref, setting?, options?)` is `layout()` with no manual snapshot: it measures the element after every commit and springs any change in its Layout box from the last commit. The first commit only measures. A change mid-animation is a Shift, so rapid re-renders never jump; scrolling, then a re-render that changes no layout, plays nothing.
+
+```tsx
+import { useLayout } from '@buttery-ui/motion/react';
+
+function Item({ label }: { label: string }) {
+  const ref = useRef<HTMLLIElement>(null);
+  useLayout(ref, 'snappy');
+  return <li ref={ref}>{label}</li>;
+}
+// Reorder the list: every Item re-renders and springs to its new place.
+```
+
+It only sees changes between its own component's commits: a layout change made by another component's render is animated at this component's next commit. A changed setting is taken mid-flight; on unmount it stops and restores the element's own `transform`.
+
+`usePresence(open, springs)` keeps a subtree mounted while its exit motion runs (Presence). It returns `true` while `open`, and after `open` turns `false` until every Spring in `springs` (every member of a Group) is at Rest; then the component re-renders once and it returns `false`. It only waits: drive the exit from the same `open`. Opening again mid-exit keeps the subtree mounted, and `useSpring` Retargets from where it is, keeping its velocity.
+
+```tsx
+import { useDraw, usePresence, useSpring } from '@buttery-ui/motion/react';
+
+function Sheet({ open }: { open: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const y = useSpring(open ? 0 : 100, 'snappy');
+  const present = usePresence(open, [y]);
+  useDraw(ref, { y }, ({ y }) => ({ transform: `translateY(${y.value}%)` }));
+  return present ? <div ref={ref} className="sheet" /> : null;
+}
+```
+
+The exit is first checked at the frame after `open` turns `false`, so Springs may start moving in any effect of that commit; an exit with nowhere to move (or a Jump in Reduced motion) unmounts at that frame. Neither hook re-renders per frame.
 
 Component tests pass a test scheduler through the provider:
 
@@ -185,7 +218,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | `@buttery-ui/motion/gestures` (whole entry)              | 1.96 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.03 kB | 2.1 kB |
 | `import { layout } from '@buttery-ui/motion/layout'`     | 2.88 kB | 2.9 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 3.20 kB | 3.3 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 4.00 kB | 4.1 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
