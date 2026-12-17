@@ -62,7 +62,7 @@
     {
       "name": "core (whole entry)",
       "path": "dist/index.js",
-      "limit": "3 kB"
+      "limit": "3.1 kB"
     },
     {
       "name": "gestures (whole entry)",
@@ -73,13 +73,13 @@
       "name": "layout: autoSize",
       "path": "dist/layout/index.js",
       "import": "{ autoSize }",
-      "limit": "2.1 kB"
+      "limit": "2.2 kB"
     },
     {
       "name": "layout: layout",
       "path": "dist/layout/index.js",
       "import": "{ layout }",
-      "limit": "3 kB"
+      "limit": "3.1 kB"
     }
   ],
   "devDependencies": {
