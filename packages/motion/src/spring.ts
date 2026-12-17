@@ -5,7 +5,7 @@ import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
 import { curveFor, solveCurve, type PhysicsSetting } from './solver.js';
-import { moved } from './source.js';
+import { moved, watchers, type Watchable } from './source.js';
 
 export type { PhysicsSetting };
 
@@ -127,6 +127,8 @@ export interface Spring {
    * {@link SpringSetting}). A moving Spring continues from its current position and
    * velocity under the new setting, with no jump; it is not an
    * Interruption, so no event fires and the pending `setTarget` promise stays pending.
+   * The setting is read once, when given: to change it, call this again rather than
+   * changing the object passed.
    */
   setSetting(setting: SpringSetting): void;
   /**
@@ -201,13 +203,16 @@ const REST_FRACTION = 0.001;
 const REST_MIN = 1e-6;
 /** The default rest speed, in units per second, per unit of rest distance. */
 const REST_SPEED_RATIO = 10;
+/** The curve constants of the `snappy` Preset: what a Spring moves with in Reduced motion. */
+const SNAPPY = /* @__PURE__ */ curveFor(toPhysics('snappy'));
 
 /**
  * Creates a Spring at Rest at `initial`.
  *
  * @param initial - The starting value, which is also the first Target.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
- *   `{ stiffness, damping, mass }` (see {@link SpringSetting}). Defaults to `'smooth'`.
+ *   `{ stiffness, damping, mass }` (see {@link SpringSetting}). Defaults to `'smooth'`. Read
+ *   once: change it later with {@link Spring.setSetting}.
  * @param options - Where frames come from, and Rest thresholds.
  *
  * @example
@@ -227,10 +232,12 @@ export function spring(
   const loop = loopFor(scheduler);
   /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
   const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
-  /** The physics to move with under `setting`: the `snappy` Preset instead in Reduced motion. */
-  const physicsFor = () => toPhysics(reduced('snappy') ? 'snappy' : setting);
-  // The constants of the current curve, computed once when it starts.
-  let curve = curveFor(toPhysics(setting));
+  // The curve constants of `setting`, computed once per setting rather than on every move.
+  let settingCurve = curveFor(toPhysics(setting));
+  /** The curve constants to move with under `setting`: the `snappy` Preset's in Reduced motion. */
+  const curveNow = () => (reduced('snappy') ? SNAPPY : settingCurve);
+  // The constants of the current curve.
+  let curve = settingCurve;
   // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
   // displacement from `target`, so a Shift moves only `target` and leaves the curve untouched.
   // In a spring move `target` is the Target; in a Coast it is the Projection (see `restAt`).
@@ -288,8 +295,24 @@ export function spring(
     events.emit(event, payload);
   };
 
-  const sample = (time: number): Motion => {
-    if (!moving) return { value: target, velocity: 0 };
+  // The Sample at loop time `sampled.at`, kept so every reader in a frame shares one solve. Any
+  // change to the curve clears it (see `unsample`); a new loop time misses it. Kept as fields of
+  // one object, which hold numbers in place, so updating it every frame allocates nothing.
+  const sampled = { at: NaN, value: initial, velocity: 0 };
+  /** Forgets the kept Sample, so the next read solves the current curve. */
+  const unsample = () => {
+    sampled.at = NaN;
+  };
+
+  /** Brings the kept Sample up to `time`, solving the curve only if it is not already there. */
+  const sample = (time: number) => {
+    if (time === sampled.at) return;
+    sampled.at = time;
+    if (!moving) {
+      sampled.value = target;
+      sampled.velocity = 0;
+      return;
+    }
     if (time >= crossAt) {
       // The Coast crossed its bound: from that instant, a spring move toward the bound.
       const d = d0 * Math.exp((rate * (t0 - crossAt)) / 1000);
@@ -299,16 +322,19 @@ export function spring(
       t0 = crossAt;
       rate = 0;
       crossAt = Infinity;
-      curve = curveFor(physicsFor());
+      curve = curveNow();
       settleSpring();
     }
     const t = Math.max(0, time - t0) / 1000;
     if (rate) {
       const d = d0 * Math.exp(-rate * t);
-      return { value: target + d, velocity: -rate * d };
+      sampled.value = target + d;
+      sampled.velocity = -rate * d;
+      return;
     }
     const { position, velocity } = solveCurve(curve, d0, v0, t);
-    return { value: target + position, velocity };
+    sampled.value = target + position;
+    sampled.velocity = velocity;
   };
 
   /**
@@ -317,14 +343,15 @@ export function spring(
    */
   const restart = (to: number, velocity?: number) => {
     const time = loop.time();
-    const motion = sample(time);
-    curve = curveFor(physicsFor());
-    d0 = motion.value - to;
-    v0 = velocity ?? motion.velocity;
+    sample(time);
+    curve = curveNow();
+    d0 = sampled.value - to;
+    v0 = velocity ?? sampled.velocity;
     t0 = time;
     restAt = target = to;
     rate = 0;
     crossAt = Infinity;
+    unsample();
   };
 
   /**
@@ -353,28 +380,32 @@ export function spring(
   const step: Job = (time) => {
     // A Jump already brought it to Rest since the last frame.
     if (!moving) return false;
-    const motion = sample(time);
+    sample(time);
     let arrived: typeof pending;
-    if (Math.abs(motion.value - target) < restDistance && Math.abs(motion.velocity) < restSpeed) {
+    if (Math.abs(sampled.value - target) < restDistance && Math.abs(sampled.velocity) < restSpeed) {
       moving = false;
       // A Coast that settles just short of its bound rests at the bound.
       target = restAt;
+      unsample();
       // Taken before any listener runs, so a listener's new Target gets a promise of its own.
       arrived = takePending();
     }
     // At Rest, the sample is exactly the Target with zero velocity.
-    emit('change', moving ? motion : { value: target, velocity: 0 });
+    emit('change', moving ? { value: sampled.value, velocity: sampled.velocity } : { value: target, velocity: 0 });
     if (!moving) emit('rest', undefined);
     arrived?.({ finished: true });
     return moving;
   };
 
-  const self: Spring = {
+  const self: Spring & Watchable = {
+    [watchers]: undefined,
     get value() {
-      return sample(loop.time()).value;
+      sample(loop.time());
+      return sampled.value;
     },
     get velocity() {
-      return sample(loop.time()).velocity;
+      sample(loop.time());
+      return sampled.velocity;
     },
     get target() {
       return restAt;
@@ -390,8 +421,9 @@ export function spring(
       return begin(previousTarget);
     },
     coast({ velocity, deceleration, bounds = {} } = {}) {
-      const { value: x, velocity: current } = sample(loop.time());
-      const v = velocity ?? current;
+      sample(loop.time());
+      const x = sampled.value;
+      const v = velocity ?? sampled.velocity;
       // One that starts beyond a bound springs back to it at once.
       const within = clamp(x, bounds);
       if (within !== x) return self.setTarget(within, { velocity: v });
@@ -421,6 +453,7 @@ export function spring(
       d0 = v0 = 0;
       // At Rest from now on; the loop drops this spring on its next frame.
       moving = false;
+      unsample();
       takePending()?.({ finished: false });
       if (changed) placed(value);
       if (wasMoving) emit('rest', undefined);
@@ -428,12 +461,13 @@ export function spring(
     setSetting(next) {
       // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
       // keeps gliding, and uses the new setting only for a spring move at its bound.
-      setting = next;
+      settingCurve = curveFor(toPhysics(next));
       if (!rate) restart(target);
     },
     shift(delta) {
       target += delta;
       restAt += delta;
+      unsample();
       // A moving Spring reports its new position on the next frame, as usual.
       if (!moving && delta !== 0) placed(target);
     },

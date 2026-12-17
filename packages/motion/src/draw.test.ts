@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference lib="dom" />
 import { describe, expect, it, vi } from 'vitest';
-import { createTestScheduler, draw, onFrame, spring, timeControl, type PhysicsSetting } from './index.js';
+import { createTestScheduler, derive, draw, onFrame, spring, timeControl, type PhysicsSetting, type Source } from './index.js';
 
 const setting: PhysicsSetting = { stiffness: 300, damping: 20 };
 
@@ -99,6 +99,40 @@ describe('draw', () => {
     scheduler.advance(5000);
     expect(el.style.getPropertyValue('--progress')).toBe('1');
     expect(el.style.backgroundColor).toBe('green');
+  });
+
+  it('passes setProperty CSS names for camelCase properties, custom names unchanged, and removals as an empty string', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    // Two elements drawing the same names: every draw() writes them the same way.
+    const elements = [document.createElement('div'), document.createElement('div')];
+    const spies = elements.map((el) => vi.spyOn(el.style, 'setProperty'));
+    for (const el of elements) {
+      draw(el, { x }, ({ x }) =>
+        x.value === 0
+          ? { backgroundColor: 'red', borderTopLeftRadius: '4px', '--Mixed-Case': 'kept', opacity: 0 }
+          : { backgroundColor: 'green', opacity: 1 },
+      );
+    }
+    for (const setProperty of spies) {
+      expect(setProperty.mock.calls).toEqual([
+        ['background-color', 'red'],
+        ['border-top-left-radius', '4px'],
+        ['--Mixed-Case', 'kept'],
+        ['opacity', '0'],
+      ]);
+      setProperty.mockClear();
+    }
+    x.setTarget(1);
+    scheduler.frame();
+    for (const setProperty of spies) {
+      expect(setProperty.mock.calls).toEqual([
+        ['border-top-left-radius', ''],
+        ['--Mixed-Case', ''],
+        ['background-color', 'green'],
+        ['opacity', '1'],
+      ]);
+    }
   });
 
   it('removes a property fn stops returning, or returns as undefined', () => {
@@ -212,6 +246,80 @@ describe('draw and the frame loop', () => {
   );
 });
 
+describe('draw jobs in the frame loop', () => {
+  it('runs once in each frame a source moves, after every source stepped, even one started later', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, { stiffness: 100, damping: 20 }, { scheduler });
+    const calls: { time: number; x: number; y: number }[] = [];
+    onFrame({ x, y }, ({ x, y }) => calls.push({ time: scheduler.time, x: x.value, y: y.value }));
+    x.setTarget(100);
+    scheduler.frame();
+    scheduler.frame();
+    // y starts moving while x and the draw are already running.
+    y.setTarget(50);
+    while (scheduler.pendingFrames > 0) {
+      const before = calls.length;
+      scheduler.frame();
+      expect(calls.length - before).toBe(1);
+      expect(calls[calls.length - 1]).toEqual({ time: scheduler.time, x: x.value, y: y.value });
+    }
+    expect(calls[calls.length - 1]).toMatchObject({ x: 100, y: 50 });
+  });
+
+  it('does not run in a frame where none of its sources moved, and the loop stops once all are at Rest', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const still = spring(0, setting, { scheduler });
+    const fn = vi.fn();
+    onFrame({ still }, fn);
+    fn.mockClear();
+    x.setTarget(100);
+    scheduler.advance(500);
+    expect(fn).not.toHaveBeenCalled();
+    still.jump(5);
+    scheduler.frame();
+    expect(fn).toHaveBeenCalledTimes(1);
+    scheduler.advance(5000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('draws a source moved by another draw in the same frame', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, setting, { scheduler });
+    const seen: number[] = [];
+    onFrame({ x }, ({ x }) => {
+      if (x.value !== 0) y.jump(x.value);
+    });
+    onFrame({ y }, ({ y }) => seen.push(y.value));
+    x.jump(7);
+    scheduler.frame();
+    expect(seen).toEqual([0, 7]);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('runs the draws left after one that throws on the next frame', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    let fail = true;
+    onFrame({ x }, () => {
+      if (fail && x.value !== 0) throw new Error('broken callback');
+    });
+    const fn = vi.fn();
+    onFrame({ x }, fn);
+    fn.mockClear();
+    x.jump(1);
+    expect(() => scheduler.frame()).toThrow('broken callback');
+    expect(fn).not.toHaveBeenCalled();
+    fail = false;
+    scheduler.frame();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+});
+
 describe('onFrame', () => {
   it('keeps the frame loop running past a callback that throws, until it is disposed', () => {
     const scheduler = createTestScheduler();
@@ -255,5 +363,90 @@ describe('onFrame', () => {
     a.setTarget(0);
     scheduler.advance(1000);
     expect(calls).toHaveLength(1 + frames);
+  });
+});
+
+describe('watching a source', () => {
+  it('keeps every draw, onFrame and derive of one Spring following it until each is disposed', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const drawn = document.createElement('div');
+    const viaDerived = document.createElement('div');
+    const stopDraw = draw(drawn, { x }, ({ x }) => ({ '--x': x.value }));
+    const frames: number[] = [];
+    const stopFrame = onFrame({ x }, ({ x }) => {
+      frames.push(x.value);
+    });
+    const double = derive({ x }, ({ x }) => x.value * 2);
+    draw(viaDerived, { double }, ({ double }) => ({ '--double': double.value }));
+
+    x.jump(1);
+    scheduler.frame();
+    expect(drawn.style.getPropertyValue('--x')).toBe('1');
+    expect(frames).toEqual([0, 1]);
+    expect(viaDerived.style.getPropertyValue('--double')).toBe('2');
+
+    stopDraw();
+    x.jump(2);
+    scheduler.frame();
+    expect(drawn.style.getPropertyValue('--x')).toBe('1');
+    expect(frames).toEqual([0, 1, 2]);
+    expect(viaDerived.style.getPropertyValue('--double')).toBe('4');
+
+    stopFrame();
+    double.dispose();
+    x.jump(3);
+    scheduler.frame();
+    expect(frames).toEqual([0, 1, 2]);
+    expect(viaDerived.style.getPropertyValue('--double')).toBe('4');
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('draws one Spring passed under two names once per frame, and stops once disposed', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const calls: number[] = [];
+    const stop = onFrame({ a: x, b: x }, ({ a, b }) => {
+      calls.push(a.value + b.value);
+    });
+    x.jump(1);
+    scheduler.frame();
+    expect(calls).toEqual([0, 2]);
+    stop();
+    x.jump(2);
+    scheduler.frame();
+    expect(calls).toEqual([0, 2]);
+  });
+
+  it('draws a Source of your own at once, and again only when an engine source beside it moves', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    let offset = 10;
+    const own: Source = {
+      get value() {
+        return offset;
+      },
+      velocity: 0,
+    };
+    const el = document.createElement('div');
+    const alone = document.createElement('div');
+    draw(alone, { own }, ({ own }) => ({ '--own': own.value }));
+    const stop = draw(el, { x, own }, ({ x, own }) => ({ '--sum': x.value + own.value }));
+    expect(el.style.getPropertyValue('--sum')).toBe('10');
+
+    offset = 20;
+    scheduler.frame();
+    expect(el.style.getPropertyValue('--sum')).toBe('10');
+    expect(alone.style.getPropertyValue('--own')).toBe('10');
+
+    x.jump(1);
+    scheduler.frame();
+    expect(el.style.getPropertyValue('--sum')).toBe('21');
+    expect(alone.style.getPropertyValue('--own')).toBe('10');
+
+    stop();
+    x.jump(2);
+    scheduler.frame();
+    expect(el.style.getPropertyValue('--sum')).toBe('21');
   });
 });

@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { animationFrameScheduler, createTestScheduler, spring, type PhysicsSetting, type Scheduler } from './index.js';
+import {
+  animationFrameScheduler,
+  createTestScheduler,
+  spring,
+  type PhysicsSetting,
+  type Scheduler,
+  type Spring,
+  type SpringSetting,
+} from './index.js';
 
 /** Reference: tiny-step RK4 integration of m·x'' = -k·x - c·x' (x = displacement from target). */
 function integrate({ stiffness: k, damping: c, mass: m = 1 }: PhysicsSetting, d0: number, v0: number, t: number) {
@@ -347,5 +355,63 @@ describe('default scheduler', () => {
     // This suite runs in plain Node: there is no requestAnimationFrame here at all.
     expect('requestAnimationFrame' in globalThis).toBe(false);
     expect(animationFrameScheduler).toBeDefined();
+  });
+});
+
+describe('the same setting across many Interruptions', () => {
+  // `{ duration: 0.5, bounce: 0 }` and the `snappy` Preset (`{ duration: 0.3, bounce: 0 }`) as raw
+  // physics: stiffness (2π/duration)², damping 2·(2π/duration).
+  const halfSecond: PhysicsSetting = { stiffness: 157.91367041742973, damping: 25.132741228718345, mass: 1 };
+  const snappy: PhysicsSetting = { stiffness: 438.6490844928604, damping: 41.88790204786391, mass: 1 };
+
+  /**
+   * An interrupt storm: Retargets the Spring every frame for 30 frames, calling `between` before
+   * each Retarget, and returns every value it drew.
+   */
+  const storm = (setting: SpringSetting, between: (s: Spring, i: number) => void = () => {}) => {
+    const scheduler = createTestScheduler();
+    const s = spring(0, setting, { scheduler });
+    const values: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      between(s, i);
+      s.setTarget(i % 2 ? -100 : 100);
+      scheduler.frame();
+      values.push(s.value);
+    }
+    return values;
+  };
+
+  it('moves a { duration, bounce } setting as its physics on every Retarget', () => {
+    expect(storm({ duration: 0.5, bounce: 0 })).toEqual(storm(halfSecond));
+  });
+
+  it('moves a Preset as its physics on every Retarget', () => {
+    expect(storm('snappy')).toEqual(storm(snappy));
+  });
+
+  it('moves a stiffness/damping setting as given on every Retarget', () => {
+    const values = storm({ stiffness: 300, damping: 14 });
+    expect(values).toEqual(storm({ stiffness: 300, damping: 14, mass: 1 }));
+    // Underdamped: it overshoots its first Target before the second Retarget.
+    expect(values[0]).toBeGreaterThan(0);
+  });
+
+  it('moves the same when given the same setting object again', () => {
+    const setting = { duration: 0.5, bounce: 0 };
+    expect(storm(setting, (s) => s.setSetting(setting))).toEqual(storm(halfSecond));
+  });
+
+  it('moves the same when given an equal setting as a new object', () => {
+    expect(storm({ duration: 0.5, bounce: 0 }, (s) => s.setSetting({ duration: 0.5, bounce: 0 }))).toEqual(storm(halfSecond));
+  });
+
+  it('follows each new setting when switched between kinds mid-storm', () => {
+    // Every frame switches between a { duration, bounce } setting, a Preset and raw physics.
+    const settings: SpringSetting[] = [{ duration: 0.5, bounce: 0 }, 'snappy', wobbly];
+    const asPhysics = [halfSecond, snappy, wobbly];
+    const switched = storm(settings[0], (s, i) => s.setSetting(settings[i % 3]));
+    expect(switched).toEqual(storm(halfSecond, (s, i) => s.setSetting(asPhysics[i % 3])));
+    // Each switch takes effect: it moves differently from staying on the first setting.
+    expect(switched).not.toEqual(storm(halfSecond));
   });
 });
