@@ -101,6 +101,31 @@ A tagged template receives the Spring objects themselves (not their values at re
 
 Retarget with velocity kept is not the difference: Framer Motion does that too. For plain state-to-state motion Framer Motion stays more declarative, especially when the exit differs from the enter. Buttery's edge is that a Spring is a value that state, gestures, layout and other Springs all drive with no handoff code ("Springs you can grab"). It also has deterministic tests through the test scheduler, a framework-agnostic core and a small size. `buttery.*` should make simple cases short without hiding that object.
 
+## Related: rename the `Motion` type to `Sample`
+
+The functions passed to `derive`, `draw`, `useDerive`, `useDraw` (and the proposed function form of `live`) receive, for each source, its value and velocity at the current frame. The exported type for that is `Motion` (`packages/motion/src/spring.ts`, exported from the core entry; `Samples<S>` in `src/source.ts` maps each key to it):
+
+```ts
+export interface Motion { value: number; velocity: number }
+```
+
+`GLOSSARY.md` (commit 91e195b, on the M5.2 branch) now calls this a **Sample** ("the position and velocity of a Spring or Derived value at one instant") and lists "motion" under _Avoid_. The code should follow the glossary:
+
+- Rename the exported `Motion` to `Sample`. It is a breaking change to a public type, so ship a changeset, and consider keeping `Motion` as a deprecated alias for one minor version.
+- `src/solver.ts` has its own internal `Motion` (`position`, `velocity`). Rename or keep it separate, so the two don't get confused.
+- Update TSDoc, the README and `effects.ts`, `draw.ts` and `use-layout.ts`, which use the name.
+
+**Convention decided with the user:** sample functions always take the object form and read samples as `s.name`, for one source or many. There is no single-source overload, and examples don't destructure (`({ x }) => x.value` reuses one name for the Spring and its Sample):
+
+```tsx
+const skew = useDerive({ x }, (s) => s.x.velocity / 100);
+const dist = useDerive({ x, y }, (s) => Math.hypot(s.x.value, s.y.value));
+```
+
+With the rename, `s` reads as "Sample". The README and TSDoc on PR #14 still use the destructured style in about 25 places, which need rewriting to this form.
+
+This depends on the glossary change reaching this branch (M5.2, or a cherry-pick of 91e195b). Whether it lands in M6 or as its own ticket is for planning.
+
 ## Open questions for planning
 
 1. **How elements are created.** A Proxy (`buttery.anyTag`, like `motion.div`; familiar to LLMs) or a fixed set of HTML and SVG tags (simpler to type and tree-shake)? Also `buttery.create(Component)` for custom components?
