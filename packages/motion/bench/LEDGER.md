@@ -91,3 +91,4 @@ refreshed. Add it to the scenario table above and as a column of the ledger.
 | BRI-38: Cache Reduced motion      | [#18](https://github.com/danbernardi/buttery-ui/pull/18) | +0.2 / +0.3  | +0.3 / +0.1    | −2.3 / −2.0    | −2.1 / −3.1      | +0.9 / +2.8       |
 | BRI-40: Cache CSS property names  | [#17](https://github.com/danbernardi/buttery-ui/pull/17) | +0.1 / +0.5  | −10.7 / −17.3  | −6.4 / −15.3   | −5.7 / −3.5      | +2.4 / −3.6       |
 | BRI-41: Draw jobs stay queued     | [#21](https://github.com/danbernardi/buttery-ui/pull/21) | −0.2 / −1.0  | −16.5 / −10.2  | −4.7 / +5.3    | −4.6 / −9.5      | +4.7 / +0.3       |
+| BRI-39: Watchers on the source    | [#20](https://github.com/danbernardi/buttery-ui/pull/20) | +4.6 / +5.0  | −12.7 / −10.8  | −10.9 / −24.6  | −13.8 / −41.0    | +2.2 / +3.7       |

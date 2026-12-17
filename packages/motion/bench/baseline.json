@@ -1,58 +1,58 @@
 {
-  "engine": "HEAD@8fac0e5",
+  "engine": "HEAD@8fe5b46",
   "machine": "Apple M4 Pro, macOS 15.6, AC Power",
   "node": "v22.18.0",
-  "createdAt": "2026-12-17T04:41:32.532Z",
+  "createdAt": "2026-12-17T04:48:42.151Z",
   "scenarios": {
     "derive-1/1k": {
-      "medianMs": 0.46499999999969077,
-      "rmePct": 0.836063808535802,
-      "samples": 5140
+      "medianMs": 0.3865409999999656,
+      "rmePct": 1.0207950106820307,
+      "samples": 5820
     },
     "derive-1/8k": {
-      "medianMs": 4.7311665000001994,
-      "rmePct": 2.051944221526042,
-      "samples": 423
+      "medianMs": 3.5900625000000446,
+      "rmePct": 5.883109303026048,
+      "samples": 588
     },
     "derive-5/1k": {
-      "medianMs": 1.232582999999977,
-      "rmePct": 1.0832180371330313,
-      "samples": 1893
+      "medianMs": 1.1071665000004032,
+      "rmePct": 0.752834045041793,
+      "samples": 2188
     },
     "derive-5/8k": {
-      "medianMs": 25.205729500000416,
-      "rmePct": 1.6884580815766568,
+      "medianMs": 12.935833500000172,
+      "rmePct": 2.2279531837217657,
       "samples": 320
     },
     "draw/1k": {
-      "medianMs": 0.25056300000002807,
-      "rmePct": 0.8871750179623328,
-      "samples": 9200
+      "medianMs": 0.23208299999998871,
+      "rmePct": 1.199540611010611,
+      "samples": 9525
     },
     "draw/8k": {
-      "medianMs": 2.033208000000741,
-      "rmePct": 1.535461871935139,
-      "samples": 1087
+      "medianMs": 1.8361670000001595,
+      "rmePct": 1.9307701216786675,
+      "samples": 1149
     },
     "setTarget-storm/1k": {
-      "medianMs": 0.15579200000001947,
-      "rmePct": 0.681728590269907,
-      "samples": 15175
+      "medianMs": 0.16012499999999363,
+      "rmePct": 0.8091166458102135,
+      "samples": 14443
     },
     "setTarget-storm/8k": {
-      "medianMs": 1.2666249999999764,
-      "rmePct": 1.248670090823816,
-      "samples": 1841
+      "medianMs": 1.331250000000182,
+      "rmePct": 1.2714765767871443,
+      "samples": 1771
     },
     "springs/1k": {
-      "medianMs": 0.057208000000059656,
-      "rmePct": 0.5000389924106896,
-      "samples": 38423
+      "medianMs": 0.060417000000029475,
+      "rmePct": 0.5948121392861654,
+      "samples": 34956
     },
     "springs/8k": {
-      "medianMs": 0.44366599999989376,
-      "rmePct": 0.5457215962164921,
-      "samples": 5182
+      "medianMs": 0.46641649999992296,
+      "rmePct": 0.7520866859452169,
+      "samples": 4816
     }
   }
 }
