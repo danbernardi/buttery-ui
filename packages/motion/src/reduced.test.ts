@@ -8,6 +8,7 @@ import {
   spring,
   stretch,
   tilt,
+  type Spring,
   type SpringSetting,
 } from './index.js';
 
@@ -105,6 +106,28 @@ describe('reduced motion: Springs', () => {
     const reduced = run('bouncy');
     expect(reduced).toEqual(snappy);
     expect(Math.max(...reduced)).toBeLessThanOrEqual(100);
+  });
+
+  it('switches between its setting and the snappy Preset as Reduced motion turns on and off mid-storm', () => {
+    // Retargeted every frame for 30 frames; `before(x, reduce)` runs first, with `reduce` true
+    // for frames 10–19.
+    const storm = (before: (x: Spring, reduce: boolean) => void) => {
+      const scheduler = createTestScheduler();
+      const x = spring(0, 'bouncy', { scheduler });
+      const values: number[] = [];
+      for (let i = 0; i < 30; i++) {
+        before(x, i >= 10 && i < 20);
+        x.setTarget(i % 2 ? -100 : 100);
+        scheduler.frame();
+        values.push(x.value);
+      }
+      return values;
+    };
+    const switched = storm((_, reduce) => setReducedMotion(reduce));
+    setReducedMotion(false);
+    // The same as changing the setting itself to the snappy Preset and back.
+    expect(switched).toEqual(storm((x, reduce) => x.setSetting(reduce ? 'snappy' : 'bouncy')));
+    expect(switched).not.toEqual(storm(() => {}));
   });
 
   it('keeps the snappy Preset when the setting changes mid-flight', () => {
