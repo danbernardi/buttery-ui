@@ -5,7 +5,7 @@ import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
 import { solveSpring, type PhysicsSetting } from './solver.js';
-import { moved } from './source.js';
+import { moved, watchers, type Watchable } from './source.js';
 
 export type { PhysicsSetting };
 
@@ -390,7 +390,8 @@ export function spring(
     return moving;
   };
 
-  const self: Spring = {
+  const self: Spring & Watchable = {
+    [watchers]: undefined,
     get value() {
       sample(loop.time());
       return sampled.value;
