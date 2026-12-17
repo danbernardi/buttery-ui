@@ -3,16 +3,16 @@ import { animationFrameScheduler, type Group, type Spring } from '../index.js';
 import { useLatest } from './internal.js';
 import { useMotionContext } from './provider.js';
 
-/** What {@link usePresence} waits on: Springs, and Groups, whose every member it waits on. */
-export type PresenceSpring = Spring | Group<string>;
-
-/** A Spring is at Rest once it sits at its Target with no velocity. */
-const atRest = (x: Spring) => x.velocity === 0 && x.value === x.target;
+/**
+ * The exit motion {@link usePresence} waits on: a Spring, or a Group (at Rest once every member
+ * is). Its Rest ends the exit.
+ */
+export type ExitMotion = Spring | Group<string>;
 
 /**
  * Presence: whether to keep a subtree mounted. It is `true` while `open`, and stays `true`
- * after `open` turns `false`, while the exit motion runs, until every Spring in `springs`
- * (each member of a Group) is at Rest. Then the component re-renders once, and it is `false`.
+ * after `open` turns `false`, while the exit motion runs, until every Spring and Group in
+ * `springs` is at Rest (its `atRest`). Then the component re-renders once, and it is `false`.
  *
  * It only waits: the Springs move as they would without it. Drive the exit motion from the
  * same `open`, e.g. `useSpring(open ? 1 : 0)`, and draw it on the subtree with `useDraw`.
@@ -39,7 +39,7 @@ const atRest = (x: Spring) => x.velocity === 0 && x.value === x.target;
  *   return present ? <div ref={ref} className="sheet" /> : null;
  * }
  */
-export function usePresence(open: boolean, springs: readonly PresenceSpring[]): boolean {
+export function usePresence(open: boolean, springs: readonly ExitMotion[]): boolean {
   const { scheduler = animationFrameScheduler } = useMotionContext();
   const [present, setPresent] = useState(open);
   // Opening shows the subtree in this same render, and marks it present for the exit to come.
@@ -49,13 +49,14 @@ export function usePresence(open: boolean, springs: readonly PresenceSpring[]): 
   useEffect(() => {
     if (!exiting) return;
     let done = false;
-    const members = latest.current.flatMap((x) => ('springs' in x ? Object.values<Spring>(x.springs) : [x]));
+    const motions = latest.current;
     const check = () => {
-      if (done || !members.every(atRest)) return;
+      if (done || !motions.every((x) => x.atRest)) return;
       done = true;
       setPresent(false);
     };
-    const offs = members.map((x) => x.on('rest', check));
+    // A Spring and a Group each fire `rest`, with no payload, when they come to Rest.
+    const offs = motions.map((x) => (x as Spring).on('rest', check));
     // First checked at the next frame, once every effect of this commit has set its Spring moving.
     scheduler.requestFrame(check);
     return () => {
