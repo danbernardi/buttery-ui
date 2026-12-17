@@ -1,6 +1,6 @@
 import { isReducedMotion } from './reduced.js';
 import type { Loop } from './scheduler.js';
-import { moved, sample, watchAll, type Samples, type Source, type Sources } from './source.js';
+import { moved, sample, watchAll, watchers, type Samples, type Source, type Sources, type Watchable } from './source.js';
 
 /**
  * A value computed from the value and velocity of one or more sources (Springs or other
@@ -80,7 +80,8 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
     stale = true;
     moved(self, on);
   });
-  const self: Derived = {
+  const self: Derived & Watchable = {
+    [watchers]: undefined,
     get value() {
       read();
       return value;

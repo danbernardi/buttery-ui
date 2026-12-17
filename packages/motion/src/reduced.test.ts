@@ -21,15 +21,35 @@ afterEach(() => {
 /** A fresh copy of the package, as a new page would import it. */
 const freshImport = () => import('./index.js');
 
-/** A stand-in for the OS preference: a media query whose answer a test changes by hand. */
+/**
+ * A stand-in for the OS preference: a media query whose answer a test changes with `change`,
+ * which fires the query's `change` event as the browser does.
+ */
 const osPreference = (reduce: boolean) => {
-  const query = { matches: reduce };
+  let matches = reduce;
+  const listeners: (() => void)[] = [];
+  const matchesRead = vi.fn(() => matches);
+  const addEventListener = vi.fn((type: string, listener: () => void) => {
+    expect(type).toBe('change');
+    listeners.push(listener);
+  });
+  const query = {
+    get matches() {
+      return matchesRead();
+    },
+    addEventListener,
+  };
   const matchMedia = vi.fn((media: string) => {
     expect(media).toBe('(prefers-reduced-motion: reduce)');
     return query;
   });
   vi.stubGlobal('matchMedia', matchMedia);
-  return { query, matchMedia };
+  /** The OS preference turns to `next`. */
+  const change = (next: boolean) => {
+    matches = next;
+    for (const listener of listeners) listener();
+  };
+  return { change, matchMedia, matchesRead, addEventListener };
 };
 
 describe('reduced motion: following the OS', () => {
@@ -37,38 +57,50 @@ describe('reduced motion: following the OS', () => {
     expect('matchMedia' in globalThis).toBe(false);
     const motion = await freshImport();
     expect(motion.isReducedMotion()).toBe(false);
+    expect(motion.isReducedMotion()).toBe(false);
   });
 
-  it('does not read the OS preference at import, only when asked', async () => {
-    const { matchMedia } = osPreference(true);
+  it('does not read the OS preference or listen to it at import, only when asked', async () => {
+    const { matchMedia, addEventListener } = osPreference(true);
     const motion = await freshImport();
     expect(matchMedia).not.toHaveBeenCalled();
+    expect(addEventListener).not.toHaveBeenCalled();
     expect(motion.isReducedMotion()).toBe(true);
+    expect(addEventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the OS preference once, not on every read', async () => {
+    const { matchMedia, matchesRead } = osPreference(true);
+    const motion = await freshImport();
+    for (let i = 0; i < 5; i++) expect(motion.isReducedMotion()).toBe(true);
+    expect(matchMedia).toHaveBeenCalledTimes(1);
+    expect(matchesRead).toHaveBeenCalledTimes(1);
   });
 
   it('follows the OS preference as it changes', async () => {
-    const { query } = osPreference(false);
+    const { change } = osPreference(false);
     const motion = await freshImport();
     expect(motion.isReducedMotion()).toBe(false);
-    query.matches = true;
+    change(true);
     expect(motion.isReducedMotion()).toBe(true);
-    query.matches = false;
+    change(false);
     expect(motion.isReducedMotion()).toBe(false);
   });
 });
 
 describe('reduced motion: forcing it', () => {
   it('can be forced on or off for the whole engine, whatever the OS says, and handed back to the OS', async () => {
-    const { query } = osPreference(true);
+    const { change } = osPreference(true);
     const motion = await freshImport();
+    expect(motion.isReducedMotion()).toBe(true);
     motion.setReducedMotion(false);
     expect(motion.isReducedMotion()).toBe(false);
     motion.setReducedMotion(true);
-    query.matches = false;
+    change(false);
     expect(motion.isReducedMotion()).toBe(true);
     motion.setReducedMotion('system');
     expect(motion.isReducedMotion()).toBe(false);
-    query.matches = true;
+    change(true);
     expect(motion.isReducedMotion()).toBe(true);
   });
 
@@ -188,15 +220,40 @@ describe('reduced motion: Springs', () => {
   });
 
   it('follows the OS preference changing between Targets', async () => {
-    const { query } = osPreference(false);
+    const { change } = osPreference(false);
     const motion = await freshImport();
     const scheduler = motion.createTestScheduler();
     const x = motion.spring(0, 'bouncy', { scheduler, reducedMotion: 'instant' });
     x.setTarget(100);
     expect(x.value).toBe(0);
-    query.matches = true;
+    change(true);
     x.setTarget(200);
     expect(x.value).toBe(200);
+  });
+
+  it('follows an OS change within a move under way, with no new Interruption: a Coast springs back from its bound with the snappy Preset', async () => {
+    const { change } = osPreference(false);
+    const motion = await freshImport();
+    /** Coasts a Spring into a bound, turning the OS preference on mid-glide if `turnOn`. */
+    const glide = (setting: SpringSetting, reducedMotion: 'snappy' | 'keep', turnOn: boolean) => {
+      const scheduler = motion.createTestScheduler();
+      const x = motion.spring(0, setting, { scheduler, reducedMotion });
+      x.coast({ velocity: 3000, bounds: { max: 100 } });
+      const values: number[] = [];
+      scheduler.frame();
+      values.push(x.value);
+      if (turnOn) change(true);
+      while (scheduler.pendingFrames > 0) {
+        scheduler.frame();
+        values.push(x.value);
+      }
+      change(false);
+      return values;
+    };
+    // In Reduced motion it springs back as a Spring set to snappy does.
+    const snappy = glide('snappy', 'keep', false);
+    expect(glide('bouncy', 'snappy', true)).toEqual(snappy);
+    expect(glide('bouncy', 'snappy', false)).not.toEqual(snappy);
   });
 
   it('gives every member of a Group the same choice', async () => {
@@ -244,7 +301,7 @@ describe('reduced motion: Effects', () => {
   });
 
   it('turns neutral when the OS preference changes, even while time is paused', async () => {
-    const { query } = osPreference(false);
+    const { change } = osPreference(false);
     const motion = await freshImport();
     const scheduler = motion.createTestScheduler();
     const x = motion.spring(0, 'bouncy', { scheduler });
@@ -253,7 +310,7 @@ describe('reduced motion: Effects', () => {
     scheduler.frame();
     motion.timeControl(scheduler).pause();
     expect(lean.value).toBeGreaterThan(0);
-    query.matches = true;
+    change(true);
     expect(lean.value).toBe(0);
   });
 

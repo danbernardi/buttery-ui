@@ -27,15 +27,25 @@ export type Samples<S extends Sources<S>> = { [K in keyof S]: Motion };
 /** Told, with the loop of the frame, that a source moved (internal). */
 export type Watcher = (loop: Loop) => void;
 
-const watchers = /* @__PURE__ */ new WeakMap<Source, Set<Watcher>>();
+/** Where an engine source keeps its watchers (internal). */
+export const watchers: unique symbol = /* @__PURE__ */ Symbol('watchers');
+
+/**
+ * A Source the engine reports moves for (internal): a Spring or a Derived value. It keeps its
+ * own watchers, created on first watch, so reporting a move looks nothing up, and costs nothing
+ * while no one watches.
+ */
+export interface Watchable extends Source {
+  [watchers]: Set<Watcher> | undefined;
+}
 
 /**
  * Calls `watcher` every time `source` reports it moved, until the returned function is called
- * (internal). A Source that never reports is simply never redrawn.
+ * (internal). A Source that never reports, such as one of your own, is simply never redrawn.
  */
 export function watch(source: Source, watcher: Watcher): () => void {
-  let set = watchers.get(source);
-  if (!set) watchers.set(source, (set = new Set()));
+  if (!(watchers in source)) return () => {};
+  const set = ((source as Watchable)[watchers] ??= new Set());
   set.add(watcher);
   return () => set.delete(watcher);
 }
@@ -44,8 +54,8 @@ export function watch(source: Source, watcher: Watcher): () => void {
  * Reports that `source` moved, on `loop`: once per frame while it is moving, and when it jumps
  * (internal). Every engine Source calls this; that is what makes it drawable.
  */
-export function moved(source: Source, loop: Loop): void {
-  watchers.get(source)?.forEach((watcher) => watcher(loop));
+export function moved(source: Watchable, loop: Loop): void {
+  source[watchers]?.forEach((watcher) => watcher(loop));
 }
 
 /** Reads the value and velocity of every source, as of the current frame (internal). */

@@ -130,12 +130,23 @@ export function timeControl(scheduler: Scheduler = animationFrameScheduler): Tim
 /** Something the loop advances once per frame. Returns false once it no longer needs frames. */
 export type Job = (time: number) => boolean;
 
+/**
+ * A `draw()` or `onFrame()` job (internal): run once in a frame in which one of its sources
+ * moved, after the Springs. `queued` belongs to the loop: true while it waits to run.
+ */
+export interface Redraw {
+  queued: boolean;
+  run(): void;
+}
+
 /** The shared frame loop of one scheduler (internal). */
 export interface Loop {
   /** The time every reading should use: the current frame's time while anything moves. */
   time(): number;
   /** Runs `job` every frame until it returns false. */
   start(job: Job): void;
+  /** Runs `job` once, in this frame if one is running (after the Springs), else in the next. */
+  redraw(job: Redraw): void;
 }
 
 const loops = /* @__PURE__ */ new WeakMap<Scheduler, Loop & TimeControl>();
@@ -148,7 +159,14 @@ export function loopFor(scheduler: Scheduler): Loop & TimeControl {
 }
 
 function createLoop(scheduler: Scheduler): Loop & TimeControl {
+  // Springs, which run every frame until they return false.
   const jobs = new Set<Job>();
+  // The draws to run this frame, in the order they were told: a list rebuilt every frame
+  // rather than kept in `jobs`, so the Set holding every Spring is not emptied and refilled by
+  // every draw every frame, and every draw runs after the Springs that moved it.
+  const draws: Redraw[] = [];
+  // How many of `draws` have run in the current pass.
+  let drawn = 0;
   // Engine time, which every reading uses: clock time passed, times the Time scale, added up
   // reading by reading. Adding it up (rather than scaling the clock) keeps it continuous when
   // the Time scale changes mid-flight, so no Spring jumps.
@@ -173,10 +191,25 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     }
   };
 
-  // Runs every job once at engine time; a job started meanwhile (a draw told by a Spring that
-  // it moved) runs in this same pass.
+  // Whether anything waits for a frame: a Spring that moves, or a draw to run.
+  const busy = () => jobs.size > 0 || draws.length > 0;
+
+  // Runs every Spring once at engine time, then every draw told by one of them that it moved.
+  // A draw told meanwhile (by another draw's Jump) runs in this same pass.
   const run = () => {
     for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
+    try {
+      for (; drawn < draws.length; drawn++) {
+        draws[drawn].run();
+        // Cleared only once it ran, so a draw that moves its own source doesn't run twice.
+        draws[drawn].queued = false;
+      }
+    } finally {
+      // Every draw ran, unless one threw: then it and those after it stay queued for the next frame.
+      if (drawn === draws.length) draws.length = 0;
+      else draws.splice(0, drawn);
+      drawn = 0;
+    }
   };
 
   const tick = (time: number) => {
@@ -191,7 +224,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
       // between does not ask for another. Only what is left asks for the next one, even if a
       // job throws.
       requested = false;
-      if (jobs.size) request();
+      if (busy()) request();
     }
   };
 
@@ -207,7 +240,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     // time, so every reading between two frames agrees with what was last drawn. A Target set
     // between frames (e.g. from an input handler) therefore starts from the last frame drawn,
     // and the next frame advances it by the whole frame interval: no frame of motion is lost.
-    if (!jobs.size) sync(scheduler.now());
+    if (!busy()) sync(scheduler.now());
     return frameTime;
   };
 
@@ -216,6 +249,13 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     start(job) {
       jobs.add(job);
       request();
+    },
+    redraw(job) {
+      if (!job.queued) {
+        job.queued = true;
+        draws.push(job);
+        request();
+      }
     },
     get timeScale() {
       return scale;
@@ -234,7 +274,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
         paused = false;
         // Time spent paused is skipped: engine time picks up from where it stopped.
         clock = scheduler.now();
-        if (jobs.size) request();
+        if (busy()) request();
       }
     },
     step(ms = 1000 / 60) {
