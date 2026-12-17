@@ -51,10 +51,12 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p bench/tsconfig.json",
     "size": "size-limit",
     "test:browser": "vitest --config vitest.browser.config.ts",
-    "smoke": "./smoke/run.sh"
+    "smoke": "./smoke/run.sh",
+    "bench": "pnpm build && vitest bench --run --no-file-parallelism --execArgv=--expose-gc --execArgv=--max-semi-space-size=64 --execArgv=--min-semi-space-size=64 --reporter=default --reporter=./bench/reporter.ts",
+    "bench:baseline": "BENCH_SAVE=\"$PWD/bench/baseline.json\" pnpm bench"
   },
   "size-limit": [
     {
@@ -82,6 +84,7 @@
   ],
   "devDependencies": {
     "@size-limit/preset-small-lib": "^14.3.0",
+    "@types/node": "^22.20.8",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",

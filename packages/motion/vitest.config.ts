@@ -6,10 +6,16 @@ export default defineConfig({
   test: {
     // Plain Node, no DOM globals: the core must import and run without a browser.
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    // bench/ holds the microbenchmark (`pnpm motion:bench`); only its comparison logic is tested.
+    include: ['src/**/*.test.ts', 'bench/**/*.test.ts'],
     // gesture(), draggable(), autoSize() and layout() need real pointer events and layout: their tests run in the browser project
     // (vitest.browser.config.ts), which also measures their coverage.
     exclude: ['src/**/*.browser.test.ts'],
+    // `pnpm motion:bench` only: never part of `pnpm motion:test` or CI.
+    benchmark: { include: ['bench/**/*.bench.ts'] },
+    // The benchmark measures the built engine as Node loads it, without the module runner's
+    // overhead (see bench/engine.ts).
+    server: { deps: { external: [/\/packages\/motion\/dist\//] } },
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

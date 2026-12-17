@@ -152,6 +152,20 @@ Each layout size includes the core it builds on. A bundler that tree-shakes ship
 
 Every public export has TSDoc, with examples, so editors and coding agents can explain the API inline.
 
+## Contributing: the speed rule
+
+The engine must never get slower by accident. Two tools measure it, from the repo root:
+
+```sh
+pnpm motion:bench   # Node microbenchmark: cost per frame of Springs, draw(), Derived values and setTarget(), at 1k and 8k elements
+pnpm motion:stress  # browser stress page on :4310: open it in a visible tab of your own Chrome
+```
+
+- **Every change to the engine source** runs `pnpm motion:bench` and puts the change against the committed baseline (the table it prints) in the PR description. A scenario more than 10% slower needs a stated reason.
+- **A perf change** rebases onto the branch it merges into and re-runs the benchmark there and on the change, back to back, just before merging. In the same PR it adds its row to the ledger and refreshes the baseline (`pnpm motion:bench:baseline`). One that makes any scenario slower beyond the noise band is not merged.
+
+The ledger, the noise band and the back-to-back commands are in [`bench/LEDGER.md`](bench/LEDGER.md); the stress page's workflow is in [`packages/motion-stress`](../motion-stress/README.md). The benchmark only reports: it never runs in CI.
+
 ## License
 
 MIT

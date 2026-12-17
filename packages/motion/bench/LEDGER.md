@@ -1,0 +1,89 @@
+# Performance ledger
+
+One row per perf change to the engine: what it changed, its PR, and how much faster or slower
+each benchmark scenario got. It makes every gain traceable to a single change.
+
+## Reading it
+
+- Numbers come from `pnpm motion:bench`: the **median time of one frame** (for the storm, one
+  frame plus a Retarget of every Spring), on the committed machine only. Lower is better.
+- The first row holds absolute times in µs. Every later row holds the change in percent against
+  the engine just before it: **negative is faster**. Each cell is `1k / 8k` elements.
+- A change within the noise band (below) is written as is, but counts as no change.
+
+| Scenario          | What one timed frame does                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| `springs`         | N Springs step; nothing reads them.                                                            |
+| `draw`            | N Springs, each with one `draw()` returning a `transform` string.                              |
+| `derive-1`        | N Springs, each with 1 Derived value, read by one `draw()`.                                    |
+| `derive-5`        | N Springs, each with 5 Derived values, all read by one `draw()`.                               |
+| `setTarget-storm` | N Springs with a `{ duration, bounce }` setting: every one is retargeted, then the frame runs. |
+
+8k against 1k shows cost growing faster than the element count: 8× the elements should cost
+about 8× the time.
+
+## Noise band: ±10%
+
+A scenario is **slower** or **faster** only when it moved by more than 10% either way.
+
+Measured on the unchanged 0.2.0 engine (`fea2c6c`), Apple M4 Pro, macOS 15.6, on battery,
+Node 22.18: the baseline run and two more right after it. The largest move was 9.5%
+(`setTarget-storm/8k`); half the cells moved less than 3%. The 8k Derived and storm scenarios are
+the noisiest.
+
+| Scenario          | Baseline (µs)    | Run 2 (%)   | Run 3 (%)   |
+| ----------------- | ---------------- | ----------- | ----------- |
+| `springs`         | 55.0 / 445.8     | +0.3 / −1.9 | +0.1 / −2.1 |
+| `draw`            | 450.2 / 3815.7   | +2.8 / +0.5 | +0.8 / −2.2 |
+| `derive-1`        | 676.8 / 5842.3   | −6.9 / −4.3 | −6.4 / −0.8 |
+| `derive-5`        | 1780.3 / 36045.9 | +2.0 / −6.1 | −2.2 / −6.0 |
+| `setTarget-storm` | 180.5 / 1553.1   | −5.3 / −9.4 | −5.2 / −9.5 |
+
+Each run already keeps the fastest of 5 rounds per scenario, each in a fresh process per
+scenario file, after a full GC. Remeasure the band (and update this section and
+`NOISE_BAND_PCT` in `paths.ts`) if the machine, the Node version or the benchmark changes.
+
+## Measuring a change
+
+The benchmark measures the built engine (`dist/`), and builds it first. It never runs in CI.
+
+```sh
+pnpm motion:bench            # run, and print the change against the committed baseline
+pnpm motion:bench:baseline   # run, and make this run the committed baseline (bench/baseline.json)
+```
+
+Each run writes `bench/results/latest.json` (not committed) and prints a Markdown table to paste
+into the PR description.
+
+**Two checkouts, back to back** (how a perf ticket is measured before merging): run the branch it
+merges into, then the candidate, one right after the other, on a quiet machine.
+
+```sh
+# in a checkout of the target branch (e.g. a worktree of feat/motion-m5.2-perf, after pnpm install)
+BENCH_SAVE=/tmp/before.json pnpm motion:bench
+# in the candidate's checkout
+BENCH_AGAINST=/tmp/before.json pnpm motion:bench
+```
+
+`BENCH_SAVE` also writes the run to that path; `BENCH_AGAINST` compares against that run instead
+of the baseline. Relative paths resolve from where you run pnpm. When a scenario lands just
+outside the band, run both again: a real change repeats, noise doesn't.
+
+Then, in the same PR, add the ledger row (the change against the target branch's run) and refresh
+the baseline with `pnpm motion:bench:baseline`.
+
+Only compare runs from the same machine on the same power source: the table warns when the
+machine labels differ. `BENCH_MACHINE` overrides the label.
+
+## Adding a scenario
+
+Add a file to `bench/scenarios/` that calls `benchScenario({ name, setup })` (see
+`bench/harness.ts`); helpers such as ever-moving Springs and a fake element are in
+`bench/world.ts`. It runs at 1k and 8k elements, and shows as `new` until the baseline is
+refreshed. Add it to the scenario table above and as a column of the ledger.
+
+## Ledger
+
+| Change                            | PR  | `springs`    | `draw`         | `derive-1`     | `derive-5`       | `setTarget-storm` |
+| --------------------------------- | --- | ------------ | -------------- | -------------- | ---------------- | ----------------- |
+| 0.2.0, starting point (µs, not %) | –   | 55.0 / 445.8 | 450.2 / 3815.7 | 676.8 / 5842.3 | 1780.3 / 36045.9 | 180.5 / 1553.1    |
