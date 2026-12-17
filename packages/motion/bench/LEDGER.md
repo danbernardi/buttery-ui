@@ -89,3 +89,4 @@ refreshed. Add it to the scenario table above and as a column of the ledger.
 | 0.2.0, starting point (µs, not %) | –                                                        | 55.0 / 445.8 | 450.2 / 3815.7 | 676.8 / 5842.3 | 1780.3 / 36045.9 | 180.5 / 1553.1    |
 | BRI-37: Sample once per frame     | [#23](https://github.com/danbernardi/buttery-ui/pull/23) | +1.7 / +2.9  | −18.8 / −22.0  | −14.1 / +7.6   | −19.0 / −8.5     | −15.0 / −5.4      |
 | BRI-38: Cache Reduced motion      | [#18](https://github.com/danbernardi/buttery-ui/pull/18) | +0.2 / +0.3  | +0.3 / +0.1    | −2.3 / −2.0    | −2.1 / −3.1      | +0.9 / +2.8       |
+| BRI-40: Cache CSS property names  | [#17](https://github.com/danbernardi/buttery-ui/pull/17) | +0.1 / +0.5  | −10.7 / −17.3  | −6.4 / −15.3   | −5.7 / −3.5      | +2.4 / −3.6       |
