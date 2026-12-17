@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createTestScheduler,
+  isReducedMotion,
   setReducedMotion,
   spring,
   type ReducedMotionSetting,
@@ -38,25 +39,17 @@ const snappyPath = () => {
 };
 
 describe('MotionProvider: Reduced motion', () => {
-  it('forces Reduced motion on for the Springs in its subtree only', () => {
+  it('sets the engine-wide setting once it mounts, for Springs inside and outside React', () => {
     setReducedMotion(false);
+    render(createElement(MotionProvider, { reducedMotion: true }));
+    expect(isReducedMotion()).toBe(true);
     const scheduler = createTestScheduler();
-    const inside = renderHook(({ target }) => useSpring(target, 'bouncy'), {
-      initialProps: { target: 0 },
-      wrapper: ({ children }) => createElement(MotionProvider, { scheduler, reducedMotion: true }, children),
-    });
-    inside.rerender({ target: 100 });
-    expect(path(inside.result.current, scheduler)).toEqual(snappyPath());
-
-    const outside = renderHook(({ target }) => useSpring(target, 'bouncy'), {
-      initialProps: { target: 0 },
-      wrapper: ({ children }) => createElement(MotionProvider, { scheduler }, children),
-    });
-    outside.rerender({ target: 100 });
-    expect(Math.max(...path(outside.result.current, scheduler))).toBeGreaterThan(110);
+    const outside = spring(0, 'bouncy', { scheduler });
+    outside.setTarget(100);
+    expect(path(outside, scheduler)).toEqual(snappyPath());
   });
 
-  it('forces it off for its subtree when the engine has it on', () => {
+  it('drives the hooks under it through the engine setting', () => {
     setReducedMotion(true);
     const scheduler = createTestScheduler();
     const { result, rerender } = renderHook(({ target }) => useSpring(target, 'bouncy'), {
@@ -67,32 +60,7 @@ describe('MotionProvider: Reduced motion', () => {
     expect(Math.max(...path(result.current, scheduler))).toBeGreaterThan(110);
   });
 
-  it('lets the nearest provider win, and inherits from the outer one what it does not set', () => {
-    setReducedMotion(false);
-    const scheduler = createTestScheduler();
-    const nested = renderHook(({ target }) => useSpring(target, 'bouncy'), {
-      initialProps: { target: 0 },
-      wrapper: ({ children }) =>
-        createElement(
-          MotionProvider,
-          { reducedMotion: true, scheduler },
-          createElement(MotionProvider, { reducedMotion: false }, children),
-        ),
-    });
-    nested.rerender({ target: 100 });
-    expect(Math.max(...path(nested.result.current, scheduler))).toBeGreaterThan(110);
-
-    const fresh = createTestScheduler();
-    const inherited = renderHook(({ target }) => useSpring(target, 'bouncy'), {
-      initialProps: { target: 0 },
-      wrapper: ({ children }) =>
-        createElement(MotionProvider, { reducedMotion: true }, createElement(MotionProvider, { scheduler: fresh }, children)),
-    });
-    inherited.rerender({ target: 100 });
-    expect(path(inherited.result.current, fresh)).toEqual(snappyPath());
-  });
-
-  it('applies a changed setting to Springs already made, from their next Target', () => {
+  it('applies a changed prop to the engine, and so to Springs already made, from their next Target', () => {
     setReducedMotion(false);
     const scheduler = createTestScheduler();
     let reduced = false;
@@ -100,9 +68,28 @@ describe('MotionProvider: Reduced motion', () => {
       initialProps: { target: 0 },
       wrapper: ({ children }) => createElement(MotionProvider, { scheduler, reducedMotion: reduced }, children),
     });
+    expect(isReducedMotion()).toBe(false);
     reduced = true;
     rerender({ target: 100 });
+    expect(isReducedMotion()).toBe(true);
     expect(result.current.value).toBe(100);
+  });
+
+  it("puts the engine back to 'system' (the default) when it unmounts", () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const { unmount } = render(createElement(MotionProvider, { reducedMotion: true }));
+    expect(isReducedMotion()).toBe(true);
+    unmount();
+    expect(isReducedMotion()).toBe(false);
+    setReducedMotion(true); // 'system' follows the OS: proven by the stand-in answering false
+  });
+
+  it('leaves the engine setting alone when it has no reducedMotion prop', () => {
+    setReducedMotion(true);
+    const { unmount } = render(createElement(MotionProvider, { scheduler: createTestScheduler() }));
+    expect(isReducedMotion()).toBe(true);
+    unmount();
+    expect(isReducedMotion()).toBe(true);
   });
 
   it('follows the engine setting when no provider sets it', () => {
@@ -132,15 +119,32 @@ describe('MotionProvider: scheduler', () => {
 });
 
 describe('useReducedMotion', () => {
-  it("reads the nearest provider's setting, or else the engine one", () => {
+  it('reports the engine-wide setting', () => {
     setReducedMotion(true);
     expect(renderHook(() => useReducedMotion()).result.current).toBe(true);
-    const wrapped = (reducedMotion: ReducedMotionSetting) => ({
-      wrapper: ({ children }: { children: ReactNode }) => createElement(MotionProvider, { reducedMotion }, children),
-    });
-    expect(renderHook(() => useReducedMotion(), wrapped(false)).result.current).toBe(false);
     setReducedMotion(false);
-    expect(renderHook(() => useReducedMotion(), wrapped(true)).result.current).toBe(true);
-    expect(renderHook(() => useReducedMotion(), wrapped({ matches: true })).result.current).toBe(true);
+    expect(renderHook(() => useReducedMotion()).result.current).toBe(false);
+  });
+
+  it("reports the provider's setting from the first commit, and re-renders when the prop changes", () => {
+    setReducedMotion(false);
+    let reduced: ReducedMotionSetting = true;
+    const { result, rerender } = renderHook(() => useReducedMotion(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(MotionProvider, { reducedMotion: reduced }, children),
+    });
+    expect(result.current).toBe(true);
+    reduced = { matches: false };
+    rerender();
+    expect(result.current).toBe(false);
+  });
+
+  it('re-renders a component outside the provider when the provider changes the setting', () => {
+    setReducedMotion(false);
+    const outside = renderHook(() => useReducedMotion());
+    expect(outside.result.current).toBe(false);
+    const { unmount } = render(createElement(MotionProvider, { reducedMotion: true }));
+    expect(outside.result.current).toBe(true);
+    unmount();
   });
 });
