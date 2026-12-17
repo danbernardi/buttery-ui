@@ -149,6 +149,62 @@ describe('draw', () => {
     expect(el.getAttribute('style')).toBe('opacity: 1;');
   });
 
+  it('writes a value once however it is typed, removes one that goes away, and writes it again when it comes back', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    const setProperty = vi.spyOn(el.style, 'setProperty');
+    // One style per frame, stepped through in order; x only makes the draw run each frame.
+    const frames: Record<string, string | number | undefined>[] = [
+      { opacity: 1, '--n': 0.5, color: 'red' },
+      { opacity: '1', '--n': '0.5', color: 'red' },
+      { opacity: 1, '--n': 0.5, color: 'red' },
+      { opacity: 1, '--n': undefined },
+      { opacity: 0.5, '--n': 0.5 },
+      { opacity: 0.5, '--n': 0.5, color: 'red' },
+      { opacity: Number.NaN },
+      { opacity: Number.NaN },
+    ];
+    let frame = 0;
+    draw(el, { x }, () => frames[frame]);
+    const writesEachFrame = [setProperty.mock.calls.splice(0)];
+    x.setTarget(100);
+    time.pause();
+    for (frame = 1; frame < frames.length; frame++) {
+      time.step();
+      writesEachFrame.push(setProperty.mock.calls.splice(0));
+    }
+    expect(writesEachFrame).toEqual([
+      [
+        ['opacity', '1'],
+        ['--n', '0.5'],
+        ['color', 'red'],
+      ],
+      // The same values as strings, then as numbers again: nothing new to write.
+      [],
+      [],
+      // '--n' returned as undefined and 'color' not returned are both removed.
+      [
+        ['--n', ''],
+        ['color', ''],
+      ],
+      // Each comes back, and is written again.
+      [
+        ['opacity', '0.5'],
+        ['--n', '0.5'],
+      ],
+      [['color', 'red']],
+      [
+        ['--n', ''],
+        ['color', ''],
+        ['opacity', 'NaN'],
+      ],
+      // NaN is not equal to itself, but it is the same value written.
+      [],
+    ]);
+  });
+
   it('stops writing and leaves the frame loop once disposed, even mid-motion or with a frame pending', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });
