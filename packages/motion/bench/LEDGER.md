@@ -96,6 +96,10 @@ refreshed. Add it to the scenario table above and as a column of the ledger.
 | BRI-42: Physics once per setting  | [#19](https://github.com/danbernardi/buttery-ui/pull/19) | +1.0 / −0.1   | −1.5 / −1.6    | +2.6 / +3.8    | +2.8 / +9.4      | −5.6 / −11.1      | –               |
 | BRI-43: Constants once per curve  | [#22](https://github.com/danbernardi/buttery-ui/pull/22) | −19.1 / −24.2 | −5.2 / +2.6    | +1.3 / −0.3    | −2.6 / −5.0      | −9.7 / −6.2       | –               |
 | BRI-44: Compare before converting | [#25](https://github.com/danbernardi/buttery-ui/pull/25) | −5.1 / −0.8   | +3.0 / +2.7    | +2.0 / −1.1    | −3.7 / −2.1      | +0.8 / +1.2       | −27.4 / −30.0   |
+| BRI-47: Lone transform fast path  | [#26](https://github.com/danbernardi/buttery-ui/pull/26) | −1.2 / +1.2   | −4.0 / −4.9    | −3.7 / −0.9    | −2.0 / −3.4      | +0.3 / −0.2       | +1.5 / +0.1     |
+
+BRI-47 was **not merged**: its gain is within the noise band, and it needs a second write path in `draw()`.
+The engine does not include it, so the next row is measured against BRI-44.
 
 `draw-constant` was added with BRI-44, so earlier rows have no value for it. Just before BRI-44 it took
 430.2 / 4000.4 µs.
