@@ -109,13 +109,14 @@ export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (s
   const texts: Record<string, string> = {};
   const write = (name: string, value: string) => element.style.setProperty(cssName(name), value);
   // Whether `transform` is all that is written now, so there is nothing else to remove.
-  let wasLone = false;
+  let wasLoneTransform = false;
   return onFrame(sources, (samples) => {
     const style = fn(samples);
-    const lone = isLoneTransform(style);
+    const loneTransform = isLoneTransform(style);
     // The recommended pattern, a `transform` and nothing else frame after frame, needs neither
-    // loop below. It keeps the same record of what was written, so either path can follow the other.
-    if (lone && wasLone) {
+    // loop below. It compares and records values as the second loop does (keep the two in step), so
+    // either path can follow the other.
+    if (loneTransform && wasLoneTransform) {
       const value = style.transform!;
       if (values.transform === value) return;
       values.transform = value;
@@ -123,7 +124,8 @@ export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (s
       if (texts.transform !== text) element.style.setProperty('transform', (texts.transform = text));
       return;
     }
-    wasLone = lone;
+    // Set again only once every write is made: if one throws, there may still be some to remove.
+    wasLoneTransform = false;
     // A property no longer returned (or returned as undefined) is written as '', which removes it.
     for (const name in texts) {
       if (style[name] === undefined) {
@@ -144,5 +146,6 @@ export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (s
         write(name, text);
       }
     }
+    wasLoneTransform = loneTransform;
   });
 }

@@ -253,6 +253,33 @@ describe('draw', () => {
     expect(writesEachFrame).toEqual(frames.map(({ writes }) => writes));
   });
 
+  it('still removes what is left after a removal that throws, when only a transform is returned from then on', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const writes: [string, string][] = [];
+    let fail = false;
+    const element = {
+      style: {
+        setProperty(name: string, value: string) {
+          if (fail) throw new Error('broken element');
+          writes.push([name, value]);
+        },
+      },
+    };
+    draw(element, { x }, ({ x }) => (x.value === 0 ? { zIndex: 1, opacity: 1 } : { transform: `scale(${x.value})` }));
+    writes.length = 0;
+    fail = true;
+    x.jump(1);
+    expect(() => scheduler.frame()).toThrow('broken element');
+    fail = false;
+    x.jump(2);
+    scheduler.frame();
+    expect(writes).toEqual([
+      ['opacity', ''],
+      ['transform', 'scale(2)'],
+    ]);
+  });
+
   it('stops writing and leaves the frame loop once disposed, even mid-motion or with a frame pending', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });
