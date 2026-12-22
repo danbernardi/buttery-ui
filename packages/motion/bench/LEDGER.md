@@ -110,9 +110,14 @@ without it:
 
 ## Browser sweeps
 
-One row per full sweep of the stress page (`packages/motion-stress`), next to what the Node
-benchmark says about the same engine. Library JS is the median of three runs per point for
-`92bde33`, and one run for 0.2.0. All at 5 layers, one `draw()` per element, a `transform` string.
+Unlike the ledger above, these numbers come from the stress page (`packages/motion-stress`) in the
+maintainer's own Chrome: one row per full sweep, next to what the Node benchmark said about the
+same engine at the time. Library JS is the stress page's library time per frame, at 5 layers, one
+`draw()` per element, a `transform` string.
+
+For `92bde33` it is the median of three runs per point; 0.2.0 has one run. The committed baseline
+holds only the first of the three (2.16 and 28.23 ms). Every run is in
+`packages/motion-stress/sweeps/0.2.0-92bde33-full.json`.
 
 | Engine                                             | Library JS, 1k  | Library JS, 8k  | Cost per element, 8k ÷ 1k | Node `draw`   | Node `derive-5` |
 | -------------------------------------------------- | --------------- | --------------- | ------------------------- | ------------- | --------------- |
@@ -120,27 +125,37 @@ benchmark says about the same engine. Library JS is the median of three runs per
 | BRI-48: every merged M5.2 change (`0.2.0-92bde33`) | 2.32 ms (−15%)  | 28.23 ms (−23%) | 1.52×                     | 221 / 1844 µs | 1000 / 12603 µs |
 | **M5.2 target**                                    | ≤ 1.36 ms: fail | –               | ≤ 1.3×: fail              | –             | –               |
 
-The Node numbers are the starting point and the current `bench/baseline.json`, as `1k / 8k`. They
-halved while the browser gained 15–23%, because the benchmark's fake element makes a style write
-free. In the browser, skipping the write removes about half of library JS at 8k.
+Both fails are clear in every run. The better scaling is not: the three runs gave 1.51×, 1.53× and
+1.64×, against a single 1.67× for 0.2.0, which is within the stress page's noise.
 
-What is left, from profiles at 1k, 4k and 8k in headless Chromium:
+The Node numbers are `1k / 8k`. They fell by 44–65% while the browser gained 15–23%. One reason is
+that the benchmark's fake element makes a style write free, while in the browser an engine patched
+to skip the write took about half the library JS at 8k (13.5 against 26.4 ms, headless).
+
+### What is left
+
+From profiles and patched builds in headless Chromium, so read these as shares and differences, not
+as numbers to compare with the table above. The same page measured 2.3–2.4 ms at 1k and 25–27 ms
+at 8k there in the patched-build runs. The profiled runs grew only 1.2× from 1k to 8k, so they
+show part of the growth, not all of it.
 
 - **At 1k:** the largest single cost is `style.setProperty` (about 0.76 µs per element), then
-  stepping the Springs and solving their curves. The hand-written tween, making the same writes,
-  takes 0.9–1.2 ms for its whole frame, so the target leaves the engine 0.2–0.4 ms on top of that.
-- **From 1k to 8k:** style writes and plain reads of a Spring grow, not the solver. Garbage
-  collection is under 2% of the frame. The likely cause is memory: about 2.7 KB per moving
-  Spring, so 1k elements with 5 layers already fill a 16 MB L2 cache. Not proven yet.
+  stepping the Springs and solving their curves. The baseline engine (the stress page's hand-written
+  tween) took 0.9–1.2 ms for its whole frame, so the 1.36 ms target is close to that floor.
+- **From 1k to 8k:** style writes, plain reads of a Spring and the page's own `transform` string
+  building grow per element; the solver does not. Garbage collection is under 2% of the frame.
+- **Likely cause of the growth, not proven:** memory. A moving Spring holds about 2.7 KB of heap and
+  a `draw()` of 5 Springs about 2.5 KB (Node), so 1k elements with 5 layers take about 16 MB, the
+  size of this chip's L2 cache.
 
 Follow-ups, one change each: BRI-57 (read each Spring once), BRI-58 (named style setters), BRI-59
-(less memory per Spring). Five small changes prototyped together, including the first two, reached
-about 2.0 ms at 1k and still grew about 1.4×, so BRI-57 and BRI-58 alone won't meet either target.
+(less memory per Spring). BRI-57's change, a generic form of BRI-58's and three smaller ones, all
+patched in together, reached about 2.0 ms at 1k and still grew about 1.4×, so BRI-57 and BRI-58
+alone are not expected to meet either target.
 
-### Choosing an output
+### Choosing a renderer and output
 
-From the same sweep, on the machine named in `0.2.0-92bde33` (120 Hz display). One run per point.
-Each cell is fps / library JS per frame.
+From the same sweep, on the machine named in `0.2.0-92bde33` (120 Hz display). One run per point, so 1k × 5 differs from the median above. Each cell is fps / library JS per frame.
 
 | Elements × layers | `transform`, one `draw()` | CSS variables, one `draw()` | CSS variables, `draw()` per layer | Canvas (library + paint) |
 | ----------------- | ------------------------- | --------------------------- | --------------------------------- | ------------------------ |
@@ -158,6 +173,7 @@ Each cell is fps / library JS per frame.
 - **A `draw()` per layer** costs 21–25% more library JS than one per element at 5 layers, with the
   same CSS-variable output.
 - **CSS variables** cost mostly browser time: at 2k × 1, library JS matches `transform` but the
-  frame rate falls from 120 to 82. At 5 layers they also cost 33–40% more library JS.
-- **`onFrame()` with a canvas** becomes the better choice where the DOM stops holding 120 fps:
-  between 2k and 3k moving elements at 1 layer, and between 1k and 2k at 5 layers.
+  frame rate falls from 120 to 82. At 5 layers they also cost about 30–40% more library JS.
+- **A canvas** becomes the better choice where the DOM stops holding 120 fps. With `transform` that is
+  between 2k and 3k elements at 1 layer, and between 1k and 2k at 5 layers. CSS variables fall
+  short sooner: between 1k and 2k at 1 layer, and already at 1k at 5 layers.
