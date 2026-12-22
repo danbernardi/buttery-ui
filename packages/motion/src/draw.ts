@@ -93,15 +93,32 @@ function cssName(name: string): string {
  * }));
  */
 export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (samples: Samples<S>) => Style): Dispose {
-  let last: Record<string, string> = {};
+  // What was last written, by property name: the value fn returned, and the string written for
+  // it. Kept across frames, so a frame builds no object of its own.
+  const values: Record<string, string | number> = {};
+  const texts: Record<string, string> = {};
   const write = (name: string, value: string) => element.style.setProperty(cssName(name), value);
   return onFrame(sources, (samples) => {
-    const next: Record<string, string> = {};
     const style = fn(samples);
-    for (const name in style) if (style[name] !== undefined) next[name] = String(style[name]);
-    // A property no longer returned is written as '', which removes it.
-    for (const name in last) if (!(name in next)) write(name, '');
-    for (const name in next) if (last[name] !== next[name]) write(name, next[name]);
-    last = next;
+    // A property no longer returned (or returned as undefined) is written as '', which removes it.
+    for (const name in texts) {
+      if (style[name] === undefined) {
+        delete values[name];
+        delete texts[name];
+        write(name, '');
+      }
+    }
+    for (const name in style) {
+      const value = style[name];
+      // A value equal to the last one needs no string; one of another type (1 and '1') may
+      // still give the same string.
+      if (value === undefined || values[name] === value) continue;
+      values[name] = value;
+      const text = String(value);
+      if (texts[name] !== text) {
+        texts[name] = text;
+        write(name, text);
+      }
+    }
   });
 }
