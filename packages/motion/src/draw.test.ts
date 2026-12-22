@@ -205,6 +205,54 @@ describe('draw', () => {
     ]);
   });
 
+  it('writes a lone transform when it changes, through gaining and losing other properties, going away and coming back', () => {
+    const scheduler = createTestScheduler();
+    const time = timeControl(scheduler);
+    const x = spring(0, setting, { scheduler });
+    const el = document.createElement('div');
+    const setProperty = vi.spyOn(el.style, 'setProperty');
+    // Each frame's style, and the writes it should cause; x only makes the draw run each frame.
+    const frames: { style: Record<string, string | number | undefined>; writes: [string, string][] }[] = [
+      { style: { transform: 'scale(1)' }, writes: [['transform', 'scale(1)']] },
+      { style: { transform: 'scale(1)' }, writes: [] },
+      { style: { transform: 'scale(2)' }, writes: [['transform', 'scale(2)']] },
+      // Gains properties: the unchanged transform is not written again.
+      { style: { transform: 'scale(2)', opacity: 1, zIndex: 3 }, writes: [['opacity', '1'], ['z-index', '3']] },
+      { style: { transform: 'scale(3)', opacity: 1, zIndex: 3 }, writes: [['transform', 'scale(3)']] },
+      // Loses them, with the transform unchanged and then changed.
+      { style: { transform: 'scale(3)' }, writes: [['opacity', ''], ['z-index', '']] },
+      { style: { transform: 'scale(3)' }, writes: [] },
+      { style: { transform: 'scale(4)' }, writes: [['transform', 'scale(4)']] },
+      // A property that was removed is written again, even with the value it had.
+      { style: { opacity: 1, transform: 'scale(5)' }, writes: [['opacity', '1'], ['transform', 'scale(5)']] },
+      { style: { opacity: undefined, transform: 'scale(5)' }, writes: [['opacity', '']] },
+      { style: { transform: 'scale(5)' }, writes: [] },
+      // The transform goes away, as undefined, missing, or replaced, and comes back.
+      { style: { transform: undefined }, writes: [['transform', '']] },
+      { style: { transform: undefined }, writes: [] },
+      { style: { transform: 'scale(5)' }, writes: [['transform', 'scale(5)']] },
+      { style: {}, writes: [['transform', '']] },
+      { style: { transform: 'scale(5)' }, writes: [['transform', 'scale(5)']] },
+      { style: { opacity: 1 }, writes: [['transform', ''], ['opacity', '1']] },
+      { style: { transform: 'scale(5)' }, writes: [['opacity', ''], ['transform', 'scale(5)']] },
+      // Compared as written: a number and its string are the same value, and so is NaN.
+      { style: { transform: 0 }, writes: [['transform', '0']] },
+      { style: { transform: '0' }, writes: [] },
+      { style: { transform: Number.NaN }, writes: [['transform', 'NaN']] },
+      { style: { transform: Number.NaN }, writes: [] },
+    ];
+    let frame = 0;
+    draw(el, { x }, () => frames[frame].style);
+    const writesEachFrame = [setProperty.mock.calls.splice(0)];
+    x.setTarget(100);
+    time.pause();
+    for (frame = 1; frame < frames.length; frame++) {
+      time.step();
+      writesEachFrame.push(setProperty.mock.calls.splice(0));
+    }
+    expect(writesEachFrame).toEqual(frames.map(({ writes }) => writes));
+  });
+
   it('stops writing and leaves the frame loop once disposed, even mid-motion or with a frame pending', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });

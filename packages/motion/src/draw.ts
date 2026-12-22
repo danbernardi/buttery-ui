@@ -70,6 +70,16 @@ function cssName(name: string): string {
   return css;
 }
 
+/** Whether `style` sets `transform` and nothing else. */
+function isLoneTransform(style: Style): boolean {
+  let lone = false;
+  for (const name in style) {
+    if (name !== 'transform') return false;
+    lone = style[name] !== undefined;
+  }
+  return lone;
+}
+
 /**
  * Connects an element to its sources: `fn` turns their values and velocities into a style
  * object, and the engine writes it to the element's inline style, at once and then at most
@@ -98,8 +108,22 @@ export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (s
   const values: Record<string, string | number> = {};
   const texts: Record<string, string> = {};
   const write = (name: string, value: string) => element.style.setProperty(cssName(name), value);
+  // Whether `transform` is all that is written now, so there is nothing else to remove.
+  let wasLone = false;
   return onFrame(sources, (samples) => {
     const style = fn(samples);
+    const lone = isLoneTransform(style);
+    // The recommended pattern, a `transform` and nothing else frame after frame, needs neither
+    // loop below. It keeps the same record of what was written, so either path can follow the other.
+    if (lone && wasLone) {
+      const value = style.transform!;
+      if (values.transform === value) return;
+      values.transform = value;
+      const text = String(value);
+      if (texts.transform !== text) element.style.setProperty('transform', (texts.transform = text));
+      return;
+    }
+    wasLone = lone;
     // A property no longer returned (or returned as undefined) is written as '', which removes it.
     for (const name in texts) {
       if (style[name] === undefined) {
