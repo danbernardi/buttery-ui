@@ -107,3 +107,57 @@ without it:
 
 `draw-constant` was added with BRI-44, so earlier rows have no value for it. Just before BRI-44 it took
 430.2 / 4000.4 µs.
+
+## Browser sweeps
+
+One row per full sweep of the stress page (`packages/motion-stress`), next to what the Node
+benchmark says about the same engine. Library JS is the median of three runs per point for
+`92bde33`, and one run for 0.2.0. All at 5 layers, one `draw()` per element, a `transform` string.
+
+| Engine                                             | Library JS, 1k  | Library JS, 8k  | Cost per element, 8k ÷ 1k | Node `draw`   | Node `derive-5` |
+| -------------------------------------------------- | --------------- | --------------- | ------------------------- | ------------- | --------------- |
+| 0.2.0 (`0.2.0-6da94ff`)                            | 2.72 ms         | 36.43 ms        | 1.67×                     | 450 / 3816 µs | 1780 / 36046 µs |
+| BRI-48: every merged M5.2 change (`0.2.0-92bde33`) | 2.32 ms (−15%)  | 28.23 ms (−23%) | 1.52×                     | 221 / 1844 µs | 1000 / 12603 µs |
+| **M5.2 target**                                    | ≤ 1.36 ms: fail | –               | ≤ 1.3×: fail              | –             | –               |
+
+The Node numbers are the starting point and the current `bench/baseline.json`, as `1k / 8k`. They
+halved while the browser gained 15–23%, because the benchmark's fake element makes a style write
+free. In the browser, skipping the write removes about half of library JS at 8k.
+
+What is left, from profiles at 1k, 4k and 8k in headless Chromium:
+
+- **At 1k:** the largest single cost is `style.setProperty` (about 0.76 µs per element), then
+  stepping the Springs and solving their curves. The hand-written tween, making the same writes,
+  takes 0.9–1.2 ms for its whole frame, so the target leaves the engine 0.2–0.4 ms on top of that.
+- **From 1k to 8k:** style writes and plain reads of a Spring grow, not the solver. Garbage
+  collection is under 2% of the frame. The likely cause is memory: about 2.7 KB per moving
+  Spring, so 1k elements with 5 layers already fill a 16 MB L2 cache. Not proven yet.
+
+Follow-ups, one change each: BRI-57 (read each Spring once), BRI-58 (named style setters), BRI-59
+(less memory per Spring). Five small changes prototyped together, including the first two, reached
+about 2.0 ms at 1k and still grew about 1.4×, so BRI-57 and BRI-58 alone won't meet either target.
+
+### Choosing an output
+
+From the same sweep, on the machine named in `0.2.0-92bde33` (120 Hz display). One run per point.
+Each cell is fps / library JS per frame.
+
+| Elements × layers | `transform`, one `draw()` | CSS variables, one `draw()` | CSS variables, `draw()` per layer | Canvas (library + paint) |
+| ----------------- | ------------------------- | --------------------------- | --------------------------------- | ------------------------ |
+| 1k × 1            | 120 / 0.95 ms             | 120 / 0.92 ms               | 120 / 0.81 ms                     | 120 / 0.51 + 0.51 ms     |
+| 2k × 1            | 120 / 2.10 ms             | 82 / 1.94 ms                | 81 / 1.89 ms                      | 120 / 0.35 + 0.74 ms     |
+| 3k × 1            | 87 / 4.01 ms              | –                           | –                                 | 120 / 0.34 + 0.90 ms     |
+| 4k × 1            | 69 / 4.92 ms              | 39 / 4.88 ms                | 39 / 4.58 ms                      | 120 / 0.41 + 0.97 ms     |
+| 8k × 1            | 30 / 13.05 ms             | –                           | –                                 | 120 / 1.04 + 1.51 ms     |
+| 1k × 5            | 120 / 2.16 ms             | 108 / 3.03 ms               | 100 / 3.66 ms                     | 120 / 0.77 + 0.59 ms     |
+| 2k × 5            | 91 / 5.00 ms              | 52 / 6.84 ms                | 47 / 8.55 ms                      | 120 / 1.15 + 0.83 ms     |
+| 3k × 5            | 54 / 9.25 ms              | –                           | –                                 | 120 / 1.61 + 1.06 ms     |
+| 4k × 5            | 41 / 12.24 ms             | 24 / 16.31 ms               | 22 / 20.27 ms                     | 120 / 2.25 + 1.42 ms     |
+| 8k × 5            | 18 / 28.23 ms             | –                           | –                                 | 94 / 5.14 + 4.07 ms      |
+
+- **A `draw()` per layer** costs 21–25% more library JS than one per element at 5 layers, with the
+  same CSS-variable output.
+- **CSS variables** cost mostly browser time: at 2k × 1, library JS matches `transform` but the
+  frame rate falls from 120 to 82. At 5 layers they also cost 33–40% more library JS.
+- **`onFrame()` with a canvas** becomes the better choice where the DOM stops holding 120 fps:
+  between 2k and 3k moving elements at 1 layer, and between 1k and 2k at 5 layers.
