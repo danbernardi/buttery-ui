@@ -157,8 +157,7 @@ alone are not expected to meet either target.
 ### BRI-59: less memory per Spring
 
 A Spring became one object with shared methods, instead of about 20 closures. Measured in headless
-Chromium at 5 layers, so compare these with each other, not with the sweep table: the change still
-needs a sweep in the maintainer's own Chrome. Medians of 5 interleaved rounds, a fresh browser each
+Chromium at 5 layers, so compare these with each other, not with the sweep table. Medians of 5 interleaved rounds, a fresh browser each
 time, ranges in brackets. BRI-59 was timed at `f793edb`, before a tidy-up that changed no logic. Heap is Node 22, 40k moving Springs that nothing reads.
 
 | Engine             | Heap per moving Spring | Library JS, 1k      | Library JS, 8k         | Cost per element, 8k ÷ 1k |
@@ -166,7 +165,13 @@ time, ranges in brackets. BRI-59 was timed at `f793edb`, before a tidy-up that c
 | Before (`36c0b59`) | 2,685 B                | 2.41 ms (2.31–2.59) | 27.26 ms (26.80–27.75) | 1.39× (1.34–1.50)         |
 | BRI-59             | 761 B                  | 1.92 ms (1.90–1.97) | 18.05 ms (17.75–18.11) | 1.16× (1.15–1.19)         |
 
-Growth is within the 1.3× target; the 1k time is still above its 1.36 ms target. This supports memory
+**In the maintainer's own Chrome both targets are still missed**, on one run so far (`0164287`, same
+machine and power source as the BRI-48 sweep): 1.64 ms at 1k, 18.36 ms at 8k, 1.40× growth. The first
+BRI-48 run, the fairest match for a single first run, gave 2.16 ms, 28.23 ms and 1.64×. Two more runs
+are needed for a median: in BRI-48 the first run had the highest growth of the three.
+
+The headless growth, 1.16×, would have met the 1.3× target, so headless growth can't be used to judge
+it. The fall in growth supports memory
 as the cause of the growth but does not isolate it, since the change also removes closure calls.
 
 About 112 B of the 761 keep each method the same function every time it is read (so
