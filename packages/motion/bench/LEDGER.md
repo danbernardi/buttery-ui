@@ -120,16 +120,20 @@ For `92bde33` it is the median of three runs per point; 0.2.0 has one run. The c
 holds only the first of the three (2.16 and 28.23 ms). Every run is in
 `packages/motion-stress/sweeps/0.2.0-92bde33-full.json`.
 
+For `0164287` it is the average of two runs (1.64 and 1.77 ms at 1k, 18.36 and 21.48 ms at 8k), both in
+`packages/motion-stress/sweeps/0.2.0-0164287-full.json`; its baseline holds the first.
+
 | Engine                                             | Library JS, 1k  | Library JS, 8k  | Cost per element, 8k ÷ 1k | Node `draw`   | Node `derive-5` |
 | -------------------------------------------------- | --------------- | --------------- | ------------------------- | ------------- | --------------- |
 | 0.2.0 (`0.2.0-6da94ff`)                            | 2.72 ms         | 36.43 ms        | 1.67×                     | 450 / 3816 µs | 1780 / 36046 µs |
 | BRI-48: every merged M5.2 change (`0.2.0-92bde33`) | 2.32 ms (−15%)  | 28.23 ms (−23%) | 1.52×                     | 221 / 1844 µs | 1000 / 12603 µs |
+| BRI-59: A Spring is one object (`0.2.0-0164287`)   | 1.70 ms (−37%)  | 19.92 ms (−45%) | 1.46×                     | 149 / 1144 µs | 927 / 10884 µs  |
 | **M5.2 target**                                    | ≤ 1.36 ms: fail | –               | ≤ 1.3×: fail              | –             | –               |
 
-Both fails are clear in every run. The better scaling is not: the three runs gave 1.51×, 1.53× and
+Both fails are clear in every run. BRI-48's better scaling is not: its three runs gave 1.51×, 1.53× and
 1.64×, against a single 1.67× for 0.2.0, which is within the stress page's noise.
 
-The Node numbers are `1k / 8k`. They fell by 44–65% while the browser gained 15–23%. One reason is
+The Node numbers are `1k / 8k`. Up to BRI-48 they fell by 44–65% while the browser gained 15–23%. One reason is
 that the benchmark's fake element makes a style write free, while in the browser an engine patched
 to skip the write took about half the library JS at 8k (13.5 against 26.4 ms, headless).
 
@@ -156,23 +160,22 @@ alone are not expected to meet either target.
 
 ### BRI-59: less memory per Spring
 
-A Spring became one object with shared methods, instead of about 20 closures. Measured in headless
-Chromium at 5 layers, so compare these with each other, not with the sweep table. Medians of 5 interleaved rounds, a fresh browser each
-time, ranges in brackets. BRI-59 was timed at `f793edb`, before a tidy-up that changed no logic. Heap is Node 22, 40k moving Springs that nothing reads.
+A Spring became one object with shared methods, instead of about 20 closures. The numbers here are from
+headless Chromium at 5 layers, so compare them with each other, not with the sweep table. They are
+medians of 5 interleaved rounds, a fresh browser each time, with ranges in brackets. BRI-59 was timed at
+`f793edb`, before a tidy-up that changed no logic. Heap is Node 22, 40k moving Springs that nothing reads.
 
 | Engine             | Heap per moving Spring | Library JS, 1k      | Library JS, 8k         | Cost per element, 8k ÷ 1k |
 | ------------------ | ---------------------- | ------------------- | ---------------------- | ------------------------- |
 | Before (`36c0b59`) | 2,685 B                | 2.41 ms (2.31–2.59) | 27.26 ms (26.80–27.75) | 1.39× (1.34–1.50)         |
 | BRI-59             | 761 B                  | 1.92 ms (1.90–1.97) | 18.05 ms (17.75–18.11) | 1.16× (1.15–1.19)         |
 
-**In the maintainer's own Chrome both targets are still missed**, on one run so far (`0164287`, same
-machine and power source as the BRI-48 sweep): 1.64 ms at 1k, 18.36 ms at 8k, 1.40× growth. The first
-BRI-48 run, the fairest match for a single first run, gave 2.16 ms, 28.23 ms and 1.64×. Two more runs
-are needed for a median: in BRI-48 the first run had the highest growth of the three.
+**In the maintainer's own Chrome both targets are still missed** (see the sweep table). Against BRI-48,
+library JS fell by 27% at 1k and 29% at 8k. Growth did not clearly change: 1.40× and 1.52× in two runs,
+against 1.51× to 1.64× in three.
 
-The headless growth, 1.16×, would have met the 1.3× target, so headless growth can't be used to judge
-it. The fall in growth supports memory
-as the cause of the growth but does not isolate it, since the change also removes closure calls.
+So the headless growth, 1.16×, did not carry over: headless runs can show whether a change is faster, but
+not whether the growth target is met. Nor is memory per Spring shown to be the main cause of the growth.
 
 About 112 B of the 761 keep each method the same function every time it is read (so
 `x.setTarget === x.setTarget`), and are the difference from the prototype's 649 B. That is with only
