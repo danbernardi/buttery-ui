@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createTestScheduler, spring, type SpringOptions, type SpringSetting } from './index.js';
+import { createTestScheduler, group, spring, type SpringOptions, type SpringSetting } from './index.js';
 
 interface Frame {
   time: number;
@@ -137,5 +137,43 @@ describe('Rest (property)', () => {
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('atRest', () => {
+  it('reads whether a Spring is at Rest: false from when it starts moving until its rest event', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'snappy', { scheduler });
+    expect(x.atRest).toBe(true);
+    void x.setTarget(100);
+    expect(x.atRest).toBe(false);
+    const atRestOnRest: boolean[] = [];
+    x.on('rest', () => atRestOnRest.push(x.atRest));
+    scheduler.advance(5000);
+    expect(atRestOnRest).toEqual([true]);
+  });
+
+  it('is true at once after a Jump, and false through a Coast until it stops', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, 'snappy', { scheduler });
+    void x.setTarget(100);
+    x.jump(40);
+    expect(x.atRest).toBe(true);
+    void x.coast({ velocity: 500 });
+    expect(x.atRest).toBe(false);
+    scheduler.advance(5000);
+    expect(x.atRest).toBe(true);
+    expect(x.value).not.toBe(40);
+  });
+
+  it('reads whether a whole Group is at Rest: only once every member is', () => {
+    const scheduler = createTestScheduler();
+    const box = group({ x: 0, y: 0 }, 'snappy', { scheduler });
+    expect(box.atRest).toBe(true);
+    void box.springs.x.setTarget(10);
+    void box.springs.y.setTarget(1000);
+    expect(box.atRest).toBe(false);
+    scheduler.advance(5000);
+    expect(box.atRest).toBe(true);
   });
 });
