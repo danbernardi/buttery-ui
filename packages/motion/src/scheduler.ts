@@ -127,8 +127,11 @@ export function timeControl(scheduler: Scheduler = animationFrameScheduler): Tim
   return loopFor(scheduler);
 }
 
-/** Something the loop advances once per frame. Returns false once it no longer needs frames. */
-export type Job = (time: number) => boolean;
+/** Something the loop advances once per frame (internal): a Spring. */
+export interface Job {
+  /** Advances it to `time`. Returns false once it no longer needs frames. */
+  step(time: number): boolean;
+}
 
 /**
  * A `draw()` or `onFrame()` job (internal): run once in a frame in which one of its sources
@@ -143,7 +146,7 @@ export interface Redraw {
 export interface Loop {
   /** The time every reading should use: the current frame's time while anything moves. */
   time(): number;
-  /** Runs `job` every frame until it returns false. */
+  /** Steps `job` every frame until its `step` returns false. */
   start(job: Job): void;
   /** Runs `job` once, in this frame if one is running (after the Springs), else in the next. */
   redraw(job: Redraw): void;
@@ -197,7 +200,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   // Runs every Spring once at engine time, then every draw told by one of them that it moved.
   // A draw told meanwhile (by another draw's Jump) runs in this same pass.
   const run = () => {
-    for (const job of jobs) if (!job(frameTime)) jobs.delete(job);
+    for (const job of jobs) if (!job.step(frameTime)) jobs.delete(job);
     try {
       for (; drawn < draws.length; drawn++) {
         draws[drawn].run();

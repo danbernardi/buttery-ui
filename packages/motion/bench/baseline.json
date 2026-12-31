@@ -1,68 +1,68 @@
 {
-  "engine": "bri-44-compare-before-stringify@31938ed",
+  "engine": "bri-59-smaller-spring@f793edb",
   "machine": "Apple M4 Pro, macOS 15.6, Battery Power",
   "node": "v22.18.0",
-  "createdAt": "2026-12-22T17:12:54.790Z",
+  "createdAt": "2026-12-31T23:10:32.404Z",
   "scenarios": {
     "derive-1/1k": {
-      "medianMs": 0.36429199999997763,
-      "rmePct": 1.0033838128994965,
-      "samples": 6335
+      "medianMs": 0.29108300000001464,
+      "rmePct": 0.9927259645897659,
+      "samples": 7775
     },
     "derive-1/8k": {
-      "medianMs": 3.3087915000000976,
-      "rmePct": 1.8659065491773315,
-      "samples": 679
+      "medianMs": 2.3734170000006998,
+      "rmePct": 1.1597076200790293,
+      "samples": 963
     },
     "derive-5/1k": {
-      "medianMs": 0.9997079999999983,
-      "rmePct": 0.9192388670294174,
-      "samples": 2338
+      "medianMs": 0.9274369999999976,
+      "rmePct": 1.4480787903245453,
+      "samples": 2474
     },
     "derive-5/8k": {
-      "medianMs": 12.603354500000023,
-      "rmePct": 2.5881632522679703,
+      "medianMs": 10.883875000000103,
+      "rmePct": 2.636029584327336,
       "samples": 320
     },
     "draw-constant/1k": {
-      "medianMs": 0.2862079999999878,
-      "rmePct": 1.0796243749523333,
-      "samples": 8067
+      "medianMs": 0.22554100000002109,
+      "rmePct": 0.9811310625540122,
+      "samples": 10059
     },
     "draw-constant/8k": {
-      "medianMs": 2.5099170000000868,
-      "rmePct": 2.335649827598869,
-      "samples": 934
+      "medianMs": 1.7644374999999854,
+      "rmePct": 0.8319528385799482,
+      "samples": 1327
     },
     "draw/1k": {
-      "medianMs": 0.22066599999999426,
-      "rmePct": 1.2647728000304352,
-      "samples": 9902
+      "medianMs": 0.14943700000000604,
+      "rmePct": 1.429727954036576,
+      "samples": 14603
     },
     "draw/8k": {
-      "medianMs": 1.8444159999999101,
-      "rmePct": 2.756183849112566,
-      "samples": 1074
+      "medianMs": 1.1439159999999902,
+      "rmePct": 1.4284756009282644,
+      "samples": 1967
     },
     "setTarget-storm/1k": {
-      "medianMs": 0.1348750000001928,
-      "rmePct": 0.9468917616599735,
-      "samples": 17736
+      "medianMs": 0.059292000000027656,
+      "rmePct": 0.9969985184710489,
+      "samples": 37137
     },
     "setTarget-storm/8k": {
-      "medianMs": 1.1203124999999545,
-      "rmePct": 1.33117552064522,
-      "samples": 1988
+      "medianMs": 0.5402500000000146,
+      "rmePct": 1.5474402258102304,
+      "samples": 4064
     },
     "springs/1k": {
-      "medianMs": 0.0488330000000019,
-      "rmePct": 0.5597962652031324,
-      "samples": 46451
+      "medianMs": 0.023000000000024556,
+      "rmePct": 0.09461787799080401,
+      "samples": 94085
     },
     "springs/8k": {
-      "medianMs": 0.3595420000001468,
-      "rmePct": 0.7365771207591896,
-      "samples": 6110
+      "medianMs": 0.18637499999999818,
+      "rmePct": 0.11411627930012029,
+      "samples": 11741
     }
   }
 }
