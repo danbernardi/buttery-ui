@@ -64,6 +64,8 @@ export interface Group<K extends string> {
   readonly velocity: Record<K, number>;
   /** Every member's Target, by key. */
   readonly target: Record<K, number>;
+  /** Whether the Group is at Rest: every member is (see {@link Spring.atRest}). */
+  readonly atRest: boolean;
   /**
    * Sets new Targets for the keys given; the other members are left alone. Each member
    * set continues from its current position and velocity (see {@link Spring.setTarget}).
@@ -171,6 +173,9 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
     },
     get target() {
       return read('target');
+    },
+    get atRest() {
+      return !moving;
     },
     setTarget(targets, { velocity } = {}) {
       const set = keys.filter((key) => targets[key] !== undefined);

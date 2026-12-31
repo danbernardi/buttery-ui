@@ -8,6 +8,7 @@ const entries = {
   '@buttery-ui/motion': 'index.ts',
   '@buttery-ui/motion/gestures': 'gestures/index.ts',
   '@buttery-ui/motion/layout': 'layout/index.ts',
+  '@buttery-ui/motion/react': 'react/index.ts',
 };
 
 // Vitest runs from the package's folder; the package has no Node types, so the path comes from TypeScript's own sys.

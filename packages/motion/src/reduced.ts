@@ -71,6 +71,14 @@ export function setReducedMotion(next: ReducedMotionSetting): void {
 export function isReducedMotion(): boolean {
   if (typeof setting === 'boolean') return setting;
   if (setting !== 'system') return setting.matches;
+  return followSystem();
+}
+
+/**
+ * The OS preference, followed from the first call on (internal). A `useReducedMotion` calls it
+ * before it listens to the OS itself, so on a change the engine is current by the time it asks.
+ */
+export function followSystem(): boolean {
   return (systemReduced ??= watchSystem());
 }
 

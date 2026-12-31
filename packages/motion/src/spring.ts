@@ -75,6 +75,11 @@ export interface Spring {
    */
   readonly target: number;
   /**
+   * Whether the Spring is at Rest: `false` from the call that starts it moving (`setTarget`,
+   * `coast`) until its `rest` event, and `true` again from then on, or from a Jump.
+   */
+  readonly atRest: boolean;
+  /**
    * Sets a new Target. A moving Spring continues from its current position and
    * velocity (a Retarget), so there is never a jump in motion.
    *
@@ -283,6 +288,10 @@ class SpringState implements Spring, Watchable, Job {
   }
   get target() {
     return this.restAt;
+  }
+
+  get atRest() {
+    return !this.moving;
   }
   get setTarget() {
     return (this.boundSetTarget ??= (target, options) => this.doSetTarget(target, options));
