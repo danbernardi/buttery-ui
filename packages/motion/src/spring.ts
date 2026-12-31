@@ -207,12 +207,15 @@ const REST_SPEED_RATIO = 10;
 const SNAPPY = /* @__PURE__ */ curveFor(toPhysics('snappy'));
 
 /**
- * A Spring (internal): one object that holds all its state, with every function shared between
+ * A Spring (internal): one object that holds all its state, with all its logic shared between
  * Springs. Thousands may move at once, and a closure per function per Spring would cost several
  * times the memory of the state itself, which slows every frame (BRI-59).
  *
  * The public methods are getters, so that they can be taken off the Spring: each makes its bound
  * function on first use and keeps it. The frame path (`step`) calls none of them.
+ *
+ * The state is hidden by its types only. `#private` fields would hide it at runtime too, but
+ * compile to a WeakMap lookup per access for ES2020, this package's target.
  */
 class SpringState implements Spring, Watchable, Job {
   [watchers]: Set<Watcher> | undefined;
@@ -247,7 +250,7 @@ class SpringState implements Spring, Watchable, Job {
   // Resolves the promise of the Target being moved to, if any.
   private pending: ((result: SpringResult) => void) | undefined = undefined;
   // The event listeners, created on first subscription.
-  private sets: ListenerSets<SpringEvents> | undefined = undefined;
+  private listenerSets: ListenerSets<SpringEvents> | undefined = undefined;
   // The public methods, each bound on first use (see the getters).
   private boundSetTarget: Spring['setTarget'] | undefined = undefined;
   private boundCoast: Spring['coast'] | undefined = undefined;
@@ -282,39 +285,28 @@ class SpringState implements Spring, Watchable, Job {
     return this.restAt;
   }
   get setTarget() {
-    return (this.boundSetTarget ??= (target, options) => this.retarget(target, options));
+    return (this.boundSetTarget ??= (target, options) => this.doSetTarget(target, options));
   }
   get coast() {
-    return (this.boundCoast ??= (options) => this.glide(options));
+    return (this.boundCoast ??= (options) => this.doCoast(options));
   }
   get jump() {
-    return (this.boundJump ??= (value) => this.place(value));
+    return (this.boundJump ??= (value) => this.doJump(value));
   }
   get setSetting() {
-    return (this.boundSetSetting ??= (setting) => {
-      // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
-      // keeps gliding, and uses the new setting only for a spring move at its bound.
-      this.settingCurve = curveFor(toPhysics(setting));
-      if (!this.rate) this.restart(this.goal);
-    });
+    return (this.boundSetSetting ??= (setting) => this.doSetSetting(setting));
   }
   get shift() {
-    return (this.boundShift ??= (delta) => {
-      this.goal += delta;
-      this.restAt += delta;
-      this.unsample();
-      // A moving Spring reports its new position on the next frame, as usual.
-      if (!this.moving && delta !== 0) this.placed(this.goal);
-    });
+    return (this.boundShift ??= (delta) => this.doShift(delta));
   }
   get on() {
-    return (this.boundOn ??= (event, listener) => subscribe((this.sets ??= {}), event, listener));
+    return (this.boundOn ??= (event, listener) => subscribe((this.listenerSets ??= {}), event, listener));
   }
 
   /** {@link Spring.setTarget}. */
-  private retarget(next: number, { velocity }: SetTargetOptions = {}): Promise<SpringResult> {
+  private doSetTarget(next: number, { velocity }: SetTargetOptions = {}): Promise<SpringResult> {
     if (this.reduced('instant')) {
-      this.place(next);
+      this.doJump(next);
       return Promise.resolve({ finished: true });
     }
     const previousTarget = this.restAt;
@@ -324,13 +316,13 @@ class SpringState implements Spring, Watchable, Job {
   }
 
   /** {@link Spring.coast}. */
-  private glide({ velocity, deceleration, bounds = {} }: CoastOptions = {}): Promise<SpringResult> {
+  private doCoast({ velocity, deceleration, bounds = {} }: CoastOptions = {}): Promise<SpringResult> {
     this.sample(this.loop.time());
     const x = this.sampledValue;
     const v = velocity ?? this.sampledVelocity;
     // One that starts beyond a bound springs back to it at once.
     const within = clamp(x, bounds);
-    if (within !== x) return this.retarget(within, { velocity: v });
+    if (within !== x) return this.doSetTarget(within, { velocity: v });
     // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
     // its motion.
     const r = decelerationRate(deceleration, this.reducedMotion !== 'keep' && isReducedMotion());
@@ -338,7 +330,7 @@ class SpringState implements Spring, Watchable, Job {
     // Where it comes to Rest: at the bound it would cross, or at its Projection.
     const end = clamp(to, bounds);
     if (this.reduced('instant')) {
-      this.place(end);
+      this.doJump(end);
       return Promise.resolve({ finished: true });
     }
     const previousTarget = this.restAt;
@@ -352,7 +344,7 @@ class SpringState implements Spring, Watchable, Job {
   }
 
   /** {@link Spring.jump}. */
-  private place(value: number) {
+  private doJump(value: number) {
     const wasMoving = this.moving;
     const changed = wasMoving || value !== this.goal;
     this.restAt = this.goal = value;
@@ -365,13 +357,29 @@ class SpringState implements Spring, Watchable, Job {
     if (wasMoving) this.emit('rest', undefined);
   }
 
+  /** {@link Spring.setSetting}. */
+  private doSetSetting(next: SpringSetting) {
+    // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
+    // keeps gliding, and uses the new setting only for a spring move at its bound.
+    this.settingCurve = curveFor(toPhysics(next));
+    if (!this.rate) this.restart(this.goal);
+  }
+
+  /** {@link Spring.shift}. */
+  private doShift(delta: number) {
+    this.goal += delta;
+    this.restAt += delta;
+    this.unsample();
+    // A moving Spring reports its new position on the next frame, as usual.
+    if (!this.moving && delta !== 0) this.placed(this.goal);
+  }
+
   /** The loop's job: this object itself, so moving adds no closure. */
   step(time: number): boolean {
     // A Jump already brought it to Rest since the last frame.
     if (!this.moving) return false;
     this.sample(time);
     let arrived: typeof this.pending;
-    // Read before any listener runs, since one may move the Spring.
     const value = this.sampledValue;
     const velocity = this.sampledVelocity;
     if (Math.abs(value - this.goal) < this.restDistance && Math.abs(velocity) < this.restSpeed) {
@@ -513,7 +521,7 @@ class SpringState implements Spring, Watchable, Job {
   private emit<E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) {
     // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
     if (event === 'change') moved(this, this.loop);
-    if (this.sets) emitTo(this.sets, event, payload);
+    if (this.listenerSets) emitTo(this.listenerSets, event, payload);
   }
 }
 

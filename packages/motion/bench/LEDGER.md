@@ -150,7 +150,7 @@ show part of the growth, not all of it.
   size of this chip's L2 cache.
 
 Follow-ups, one change each: BRI-57 (read each Spring once), BRI-58 (named style setters), BRI-59
-(less memory per Spring). BRI-57's change, a generic form of BRI-58's and three smaller ones, all
+(less memory per Spring, since done: see below). BRI-57's change, a generic form of BRI-58's and three smaller ones, all
 patched in together, reached about 2.0 ms at 1k and still grew about 1.4×, so BRI-57 and BRI-58
 alone are not expected to meet either target.
 
@@ -159,18 +159,19 @@ alone are not expected to meet either target.
 A Spring became one object with shared methods, instead of about 20 closures. Measured in headless
 Chromium at 5 layers, so compare these with each other, not with the sweep table: the change still
 needs a sweep in the maintainer's own Chrome. Medians of 5 interleaved rounds, a fresh browser each
-time, ranges in brackets. Heap is Node 22, 40k moving Springs that nothing reads.
+time, ranges in brackets. BRI-59 was timed at `f793edb`, before a tidy-up that changed no logic. Heap is Node 22, 40k moving Springs that nothing reads.
 
 | Engine             | Heap per moving Spring | Library JS, 1k      | Library JS, 8k         | Cost per element, 8k ÷ 1k |
 | ------------------ | ---------------------- | ------------------- | ---------------------- | ------------------------- |
 | Before (`36c0b59`) | 2,685 B                | 2.41 ms (2.31–2.59) | 27.26 ms (26.80–27.75) | 1.39× (1.34–1.50)         |
-| BRI-59 (`f793edb`) | 793 B                  | 1.92 ms (1.90–1.97) | 18.05 ms (17.75–18.11) | 1.16× (1.15–1.19)         |
+| BRI-59             | 761 B                  | 1.92 ms (1.90–1.97) | 18.05 ms (17.75–18.11) | 1.16× (1.15–1.19)         |
 
 Growth is within the 1.3× target; the 1k time is still above its 1.36 ms target. This supports memory
 as the cause of the growth but does not isolate it, since the change also removes closure calls.
 
-About 144 B of the 793 keep each method the same function every time it is read (so
-`x.setTarget === x.setTarget`), and are the difference from the prototype's 649 B.
+About 112 B of the 761 keep each method the same function every time it is read (so
+`x.setTarget === x.setTarget`), and are the difference from the prototype's 649 B. That is with only
+`setTarget` used, as here: each other method used adds its own bound function.
 
 ### Choosing a renderer and output
 
