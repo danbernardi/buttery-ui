@@ -1,11 +1,11 @@
 import { decelerationRate, type Deceleration } from './deceleration.js';
 import { clamp, type Bounds } from './bounds.js';
-import { listeners } from './listeners.js';
+import { emitTo, subscribe, type ListenerSets } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
-import { animationFrameScheduler, loopFor, type Job, type Scheduler } from './scheduler.js';
+import { animationFrameScheduler, loopFor, type Job, type Loop, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
-import { curveFor, solveCurve, type PhysicsSetting } from './solver.js';
-import { moved, watchers, type Watchable } from './source.js';
+import { curveFor, solveCurve, type Curve, type PhysicsSetting } from './solver.js';
+import { moved, watchers, type Watchable, type Watcher } from './source.js';
 
 export type { PhysicsSetting };
 
@@ -207,6 +207,317 @@ const REST_SPEED_RATIO = 10;
 const SNAPPY = /* @__PURE__ */ curveFor(toPhysics('snappy'));
 
 /**
+ * A Spring (internal): one object that holds all its state, with every function shared between
+ * Springs. Thousands may move at once, and a closure per function per Spring would cost several
+ * times the memory of the state itself, which slows every frame (BRI-59).
+ *
+ * The public methods are getters, so that they can be taken off the Spring: each makes its bound
+ * function on first use and keeps it. The frame path (`step`) calls none of them.
+ */
+class SpringState implements Spring, Watchable, Job {
+  [watchers]: Set<Watcher> | undefined;
+
+  // The current curve: at time `t0` it was `d0` away from `goal`, moving at `v0`. Kept as a
+  // displacement from `goal`, so a Shift moves only `goal` and leaves the curve untouched.
+  // In a spring move `goal` is the Target; in a Coast it is the Projection (see `restAt`).
+  private d0 = 0;
+  private goal: number;
+  private v0 = 0;
+  private t0 = 0;
+  private moving = false;
+  // A Coast's deceleration rate per second, or 0 in a spring move. In a Coast the displacement
+  // from the Projection shrinks as d0·e^(-rate·t), so velocity is -rate times it.
+  private rate = 0;
+  // Where the current move comes to Rest, which the public `target` reads: the Target of a
+  // spring move, or a Coast's Projection clamped to its bounds. A Coast crosses its bound at
+  // `crossAt` (Infinity if it never does).
+  private restAt: number;
+  private crossAt = Infinity;
+  // Rest thresholds of the current move: it may come to Rest once within `restDistance` of the
+  // Target and slower than `restSpeed`.
+  private restDistance = 0;
+  private restSpeed = 0;
+  // The Sample at loop time `sampledAt`, kept so every reader in a frame shares one solve. Any
+  // change to the curve clears it (see `unsample`); a new loop time misses it.
+  private sampledAt = NaN;
+  private sampledValue: number;
+  private sampledVelocity = 0;
+  // The constants of the current curve.
+  private curve: Curve;
+  // Resolves the promise of the Target being moved to, if any.
+  private pending: ((result: SpringResult) => void) | undefined = undefined;
+  // The event listeners, created on first subscription.
+  private sets: ListenerSets<SpringEvents> | undefined = undefined;
+  // The public methods, each bound on first use (see the getters).
+  private boundSetTarget: Spring['setTarget'] | undefined = undefined;
+  private boundCoast: Spring['coast'] | undefined = undefined;
+  private boundJump: Spring['jump'] | undefined = undefined;
+  private boundSetSetting: Spring['setSetting'] | undefined = undefined;
+  private boundShift: Spring['shift'] | undefined = undefined;
+  private boundOn: Spring['on'] | undefined = undefined;
+
+  constructor(
+    initial: number,
+    // The curve constants of the setting, computed once per setting rather than on every move.
+    private settingCurve: Curve,
+    private readonly loop: Loop,
+    private readonly reducedMotion: ReducedMotionBehavior,
+    private readonly givenRestDistance: number | undefined,
+    private readonly givenRestSpeed: number | undefined,
+  ) {
+    this[watchers] = undefined;
+    this.goal = this.restAt = this.sampledValue = initial;
+    this.curve = settingCurve;
+  }
+
+  get value() {
+    this.sample(this.loop.time());
+    return this.sampledValue;
+  }
+  get velocity() {
+    this.sample(this.loop.time());
+    return this.sampledVelocity;
+  }
+  get target() {
+    return this.restAt;
+  }
+  get setTarget() {
+    return (this.boundSetTarget ??= (target, options) => this.retarget(target, options));
+  }
+  get coast() {
+    return (this.boundCoast ??= (options) => this.glide(options));
+  }
+  get jump() {
+    return (this.boundJump ??= (value) => this.place(value));
+  }
+  get setSetting() {
+    return (this.boundSetSetting ??= (setting) => {
+      // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
+      // keeps gliding, and uses the new setting only for a spring move at its bound.
+      this.settingCurve = curveFor(toPhysics(setting));
+      if (!this.rate) this.restart(this.goal);
+    });
+  }
+  get shift() {
+    return (this.boundShift ??= (delta) => {
+      this.goal += delta;
+      this.restAt += delta;
+      this.unsample();
+      // A moving Spring reports its new position on the next frame, as usual.
+      if (!this.moving && delta !== 0) this.placed(this.goal);
+    });
+  }
+  get on() {
+    return (this.boundOn ??= (event, listener) => subscribe((this.sets ??= {}), event, listener));
+  }
+
+  /** {@link Spring.setTarget}. */
+  private retarget(next: number, { velocity }: SetTargetOptions = {}): Promise<SpringResult> {
+    if (this.reduced('instant')) {
+      this.place(next);
+      return Promise.resolve({ finished: true });
+    }
+    const previousTarget = this.restAt;
+    this.restart(next, velocity);
+    this.settleSpring();
+    return this.begin(previousTarget);
+  }
+
+  /** {@link Spring.coast}. */
+  private glide({ velocity, deceleration, bounds = {} }: CoastOptions = {}): Promise<SpringResult> {
+    this.sample(this.loop.time());
+    const x = this.sampledValue;
+    const v = velocity ?? this.sampledVelocity;
+    // One that starts beyond a bound springs back to it at once.
+    const within = clamp(x, bounds);
+    if (within !== x) return this.retarget(within, { velocity: v });
+    // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
+    // its motion.
+    const r = decelerationRate(deceleration, this.reducedMotion !== 'keep' && isReducedMotion());
+    const to = x + v / r;
+    // Where it comes to Rest: at the bound it would cross, or at its Projection.
+    const end = clamp(to, bounds);
+    if (this.reduced('instant')) {
+      this.place(end);
+      return Promise.resolve({ finished: true });
+    }
+    const previousTarget = this.restAt;
+    this.restart(to, v);
+    this.rate = r;
+    this.restAt = end;
+    // It reaches the bound when d0·e^(-rate·t) = end - to.
+    if (end !== to) this.crossAt = this.t0 + (1000 * Math.log(this.d0 / (end - to))) / r;
+    this.settleWithin(Math.abs(this.d0));
+    return this.begin(previousTarget);
+  }
+
+  /** {@link Spring.jump}. */
+  private place(value: number) {
+    const wasMoving = this.moving;
+    const changed = wasMoving || value !== this.goal;
+    this.restAt = this.goal = value;
+    this.d0 = this.v0 = 0;
+    // At Rest from now on; the loop drops this spring on its next frame.
+    this.moving = false;
+    this.unsample();
+    this.takePending()?.({ finished: false });
+    if (changed) this.placed(value);
+    if (wasMoving) this.emit('rest', undefined);
+  }
+
+  /** The loop's job: this object itself, so moving adds no closure. */
+  step(time: number): boolean {
+    // A Jump already brought it to Rest since the last frame.
+    if (!this.moving) return false;
+    this.sample(time);
+    let arrived: typeof this.pending;
+    // Read before any listener runs, since one may move the Spring.
+    const value = this.sampledValue;
+    const velocity = this.sampledVelocity;
+    if (Math.abs(value - this.goal) < this.restDistance && Math.abs(velocity) < this.restSpeed) {
+      this.moving = false;
+      // A Coast that settles just short of its bound rests at the bound.
+      this.goal = this.restAt;
+      this.unsample();
+      // Taken before any listener runs, so a listener's new Target gets a promise of its own.
+      arrived = this.takePending();
+    }
+    // At Rest, the sample is exactly the Target with zero velocity.
+    this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 });
+    if (!this.moving) this.emit('rest', undefined);
+    arrived?.({ finished: true });
+    return this.moving;
+  }
+
+  /** Brings the kept Sample up to `time`, solving the curve only if it is not already there. */
+  private sample(time: number) {
+    if (time === this.sampledAt) return;
+    this.sampledAt = time;
+    if (!this.moving) {
+      this.sampledValue = this.goal;
+      this.sampledVelocity = 0;
+      return;
+    }
+    if (time >= this.crossAt) {
+      // The Coast crossed its bound: from that instant, a spring move toward the bound.
+      const d = this.d0 * Math.exp((this.rate * (this.t0 - this.crossAt)) / 1000);
+      this.v0 = -this.rate * d;
+      this.d0 = d + this.goal - this.restAt;
+      this.goal = this.restAt;
+      this.t0 = this.crossAt;
+      this.rate = 0;
+      this.crossAt = Infinity;
+      this.curve = this.curveNow();
+      this.settleSpring();
+    }
+    const t = Math.max(0, time - this.t0) / 1000;
+    if (this.rate) {
+      const d = this.d0 * Math.exp(-this.rate * t);
+      this.sampledValue = this.goal + d;
+      this.sampledVelocity = -this.rate * d;
+      return;
+    }
+    const { position, velocity } = solveCurve(this.curve, this.d0, this.v0, t);
+    this.sampledValue = this.goal + position;
+    this.sampledVelocity = velocity;
+  }
+
+  /** Forgets the kept Sample, so the next read solves the current curve. */
+  private unsample() {
+    this.sampledAt = NaN;
+  }
+
+  /**
+   * Starts a new curve from where the Spring is now, toward `to`, under the physics of the
+   * current setting: from the current velocity, or from `velocity` if given.
+   */
+  private restart(to: number, velocity?: number) {
+    const time = this.loop.time();
+    this.sample(time);
+    this.curve = this.curveNow();
+    this.d0 = this.sampledValue - to;
+    this.v0 = velocity ?? this.sampledVelocity;
+    this.t0 = time;
+    this.restAt = this.goal = to;
+    this.rate = 0;
+    this.crossAt = Infinity;
+    this.unsample();
+  }
+
+  /**
+   * Begins the move just set up, after the Spring was moving toward `previousTarget`: the
+   * events, and the promise of its end (see {@link Spring.setTarget}).
+   */
+  private begin(previousTarget: number) {
+    this.takePending()?.({ finished: false });
+    let resolve!: (result: SpringResult) => void;
+    const result = new Promise<SpringResult>((r) => (resolve = r));
+    // Pending before any listener runs, so a listener's own Retarget interrupts it.
+    this.pending = resolve;
+    if (this.moving) {
+      this.emit('retarget', { previousTarget, target: this.restAt });
+    } else if (this.d0 !== 0 || this.v0 !== 0) {
+      this.moving = true;
+      this.loop.start(this);
+      this.emit('start', undefined);
+    } else {
+      this.pending = undefined;
+      resolve({ finished: true });
+    }
+    return result;
+  }
+
+  /** Hands back the pending promise's resolver, leaving none pending. */
+  private takePending() {
+    const resolve = this.pending;
+    this.pending = undefined;
+    return resolve;
+  }
+
+  /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
+  private reduced(behavior: ReducedMotionBehavior) {
+    return this.reducedMotion === behavior && isReducedMotion();
+  }
+
+  /** The curve constants to move with under the setting: the `snappy` Preset's in Reduced motion. */
+  private curveNow() {
+    return this.reduced('snappy') ? SNAPPY : this.settingCurve;
+  }
+
+  /** Sets the Rest thresholds of a move that travels `travel`. */
+  private settleWithin(travel: number) {
+    this.restDistance = this.givenRestDistance ?? Math.max(REST_MIN, REST_FRACTION * travel);
+    this.restSpeed = this.givenRestSpeed ?? REST_SPEED_RATIO * this.restDistance;
+  }
+
+  /**
+   * Sets the Rest thresholds of a spring move from how far it travels: the distance to the
+   * Target, plus how far its velocity alone would carry it (velocity over the undamped angular
+   * frequency).
+   */
+  private settleSpring() {
+    this.settleWithin(Math.abs(this.d0) + Math.abs(this.v0) / this.curve.w0);
+  }
+
+  /**
+   * Tells listeners a Spring at Rest moved with no motion (a Jump or a Shift). It reads the time
+   * first, as any reading does: a listener may start a frame job (a draw), after which the loop
+   * holds its time until the next frame, so a Target set right after would otherwise start from
+   * the last frame's time, however long ago, and leap ahead on the next frame.
+   */
+  private placed(value: number) {
+    this.loop.time();
+    this.emit('change', { value, velocity: 0 });
+  }
+
+  private emit<E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) {
+    // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
+    if (event === 'change') moved(this, this.loop);
+    if (this.sets) emitTo(this.sets, event, payload);
+  }
+}
+
+/**
  * Creates a Spring at Rest at `initial`.
  *
  * @param initial - The starting value, which is also the first Target.
@@ -229,249 +540,12 @@ export function spring(
     reducedMotion = 'snappy',
   }: SpringOptions = {},
 ): Spring {
-  const loop = loopFor(scheduler);
-  /** Whether Reduced motion is in effect with `behavior` as this Spring's choice. */
-  const reduced = (behavior: ReducedMotionBehavior) => reducedMotion === behavior && isReducedMotion();
-  // The curve constants of `setting`, computed once per setting rather than on every move.
-  let settingCurve = curveFor(toPhysics(setting));
-  /** The curve constants to move with under `setting`: the `snappy` Preset's in Reduced motion. */
-  const curveNow = () => (reduced('snappy') ? SNAPPY : settingCurve);
-  // The constants of the current curve.
-  let curve = settingCurve;
-  // The current curve: at time `t0` it was `d0` away from `target`, moving at `v0`. Kept as a
-  // displacement from `target`, so a Shift moves only `target` and leaves the curve untouched.
-  // In a spring move `target` is the Target; in a Coast it is the Projection (see `restAt`).
-  let d0 = 0;
-  let target = initial;
-  let v0 = 0;
-  let t0 = 0;
-  let moving = false;
-  // A Coast's deceleration rate per second, or 0 in a spring move. In a Coast the displacement
-  // from the Projection shrinks as d0·e^(-rate·t), so velocity is -rate times it.
-  let rate = 0;
-  // Where the current move comes to Rest, which the public `target` reads: the Target of a
-  // spring move, or a Coast's Projection clamped to its bounds. A Coast crosses its bound at
-  // `crossAt` (Infinity if it never does).
-  let restAt = initial;
-  let crossAt = Infinity;
-  // Rest thresholds of the current move: it may come to Rest once within `restDistance` of the
-  // Target and slower than `restSpeed`.
-  let restDistance = 0;
-  let restSpeed = 0;
-  /** Sets the Rest thresholds of a move that travels `travel`. */
-  const settleWithin = (travel: number) => {
-    restDistance = givenRestDistance ?? Math.max(REST_MIN, REST_FRACTION * travel);
-    restSpeed = givenRestSpeed ?? REST_SPEED_RATIO * restDistance;
-  };
-  /**
-   * Sets the Rest thresholds of a spring move from how far it travels: the distance to the
-   * Target, plus how far its velocity alone would carry it (velocity over the undamped angular
-   * frequency).
-   */
-  const settleSpring = () => settleWithin(Math.abs(d0) + Math.abs(v0) / curve.w0);
-  // Resolves the promise of the Target being moved to, if any.
-  let pending: ((result: SpringResult) => void) | undefined;
-  /** Hands back the pending promise's resolver, leaving none pending. */
-  const takePending = () => {
-    const resolve = pending;
-    pending = undefined;
-    return resolve;
-  };
-  /**
-   * Tells listeners a Spring at Rest moved with no motion (a Jump or a Shift). It reads the time
-   * first, as any reading does: a listener may start a frame job (a draw), after which the loop
-   * holds its time until the next frame, so a Target set right after would otherwise start from
-   * the last frame's time, however long ago, and leap ahead on the next frame.
-   */
-  const placed = (value: number) => {
-    loop.time();
-    emit('change', { value, velocity: 0 });
-  };
-
-  const events = listeners<SpringEvents>();
-  const emit = <E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) => {
-    // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
-    if (event === 'change') moved(self, loop);
-    events.emit(event, payload);
-  };
-
-  // The Sample at loop time `sampled.at`, kept so every reader in a frame shares one solve. Any
-  // change to the curve clears it (see `unsample`); a new loop time misses it. Kept as fields of
-  // one object, which hold numbers in place, so updating it every frame allocates nothing.
-  const sampled = { at: NaN, value: initial, velocity: 0 };
-  /** Forgets the kept Sample, so the next read solves the current curve. */
-  const unsample = () => {
-    sampled.at = NaN;
-  };
-
-  /** Brings the kept Sample up to `time`, solving the curve only if it is not already there. */
-  const sample = (time: number) => {
-    if (time === sampled.at) return;
-    sampled.at = time;
-    if (!moving) {
-      sampled.value = target;
-      sampled.velocity = 0;
-      return;
-    }
-    if (time >= crossAt) {
-      // The Coast crossed its bound: from that instant, a spring move toward the bound.
-      const d = d0 * Math.exp((rate * (t0 - crossAt)) / 1000);
-      v0 = -rate * d;
-      d0 = d + target - restAt;
-      target = restAt;
-      t0 = crossAt;
-      rate = 0;
-      crossAt = Infinity;
-      curve = curveNow();
-      settleSpring();
-    }
-    const t = Math.max(0, time - t0) / 1000;
-    if (rate) {
-      const d = d0 * Math.exp(-rate * t);
-      sampled.value = target + d;
-      sampled.velocity = -rate * d;
-      return;
-    }
-    const { position, velocity } = solveCurve(curve, d0, v0, t);
-    sampled.value = target + position;
-    sampled.velocity = velocity;
-  };
-
-  /**
-   * Starts a new curve from where the Spring is now, toward `to`, under the physics of the
-   * current setting: from the current velocity, or from `velocity` if given.
-   */
-  const restart = (to: number, velocity?: number) => {
-    const time = loop.time();
-    sample(time);
-    curve = curveNow();
-    d0 = sampled.value - to;
-    v0 = velocity ?? sampled.velocity;
-    t0 = time;
-    restAt = target = to;
-    rate = 0;
-    crossAt = Infinity;
-    unsample();
-  };
-
-  /**
-   * Begins the move just set up, after the Spring was moving toward `previousTarget`: the
-   * events, and the promise of its end (see {@link Spring.setTarget}).
-   */
-  const begin = (previousTarget: number) => {
-    takePending()?.({ finished: false });
-    let resolve!: (result: SpringResult) => void;
-    const result = new Promise<SpringResult>((r) => (resolve = r));
-    // Pending before any listener runs, so a listener's own Retarget interrupts it.
-    pending = resolve;
-    if (moving) {
-      emit('retarget', { previousTarget, target: restAt });
-    } else if (d0 !== 0 || v0 !== 0) {
-      moving = true;
-      loop.start(step);
-      emit('start', undefined);
-    } else {
-      pending = undefined;
-      resolve({ finished: true });
-    }
-    return result;
-  };
-
-  const step: Job = (time) => {
-    // A Jump already brought it to Rest since the last frame.
-    if (!moving) return false;
-    sample(time);
-    let arrived: typeof pending;
-    if (Math.abs(sampled.value - target) < restDistance && Math.abs(sampled.velocity) < restSpeed) {
-      moving = false;
-      // A Coast that settles just short of its bound rests at the bound.
-      target = restAt;
-      unsample();
-      // Taken before any listener runs, so a listener's new Target gets a promise of its own.
-      arrived = takePending();
-    }
-    // At Rest, the sample is exactly the Target with zero velocity.
-    emit('change', moving ? { value: sampled.value, velocity: sampled.velocity } : { value: target, velocity: 0 });
-    if (!moving) emit('rest', undefined);
-    arrived?.({ finished: true });
-    return moving;
-  };
-
-  const self: Spring & Watchable = {
-    [watchers]: undefined,
-    get value() {
-      sample(loop.time());
-      return sampled.value;
-    },
-    get velocity() {
-      sample(loop.time());
-      return sampled.velocity;
-    },
-    get target() {
-      return restAt;
-    },
-    setTarget(next, { velocity } = {}) {
-      if (reduced('instant')) {
-        self.jump(next);
-        return Promise.resolve({ finished: true });
-      }
-      const previousTarget = restAt;
-      restart(next, velocity);
-      settleSpring();
-      return begin(previousTarget);
-    },
-    coast({ velocity, deceleration, bounds = {} } = {}) {
-      sample(loop.time());
-      const x = sampled.value;
-      const v = velocity ?? sampled.velocity;
-      // One that starts beyond a bound springs back to it at once.
-      const within = clamp(x, bounds);
-      if (within !== x) return self.setTarget(within, { velocity: v });
-      // Glides as `projection()` says: on `sticky` in Reduced motion, unless this Spring keeps
-      // its motion.
-      const r = decelerationRate(deceleration, reducedMotion !== 'keep' && isReducedMotion());
-      const to = x + v / r;
-      // Where it comes to Rest: at the bound it would cross, or at its Projection.
-      const end = clamp(to, bounds);
-      if (reduced('instant')) {
-        self.jump(end);
-        return Promise.resolve({ finished: true });
-      }
-      const previousTarget = restAt;
-      restart(to, v);
-      rate = r;
-      restAt = end;
-      // It reaches the bound when d0·e^(-rate·t) = end - to.
-      if (end !== to) crossAt = t0 + (1000 * Math.log(d0 / (end - to))) / r;
-      settleWithin(Math.abs(d0));
-      return begin(previousTarget);
-    },
-    jump(value) {
-      const wasMoving = moving;
-      const changed = wasMoving || value !== target;
-      restAt = target = value;
-      d0 = v0 = 0;
-      // At Rest from now on; the loop drops this spring on its next frame.
-      moving = false;
-      unsample();
-      takePending()?.({ finished: false });
-      if (changed) placed(value);
-      if (wasMoving) emit('rest', undefined);
-    },
-    setSetting(next) {
-      // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
-      // keeps gliding, and uses the new setting only for a spring move at its bound.
-      settingCurve = curveFor(toPhysics(next));
-      if (!rate) restart(target);
-    },
-    shift(delta) {
-      target += delta;
-      restAt += delta;
-      unsample();
-      // A moving Spring reports its new position on the next frame, as usual.
-      if (!moving && delta !== 0) placed(target);
-    },
-    on: events.on,
-  };
-  return self;
+  return new SpringState(
+    initial,
+    curveFor(toPhysics(setting)),
+    loopFor(scheduler),
+    reducedMotion,
+    givenRestDistance,
+    givenRestSpeed,
+  );
 }
