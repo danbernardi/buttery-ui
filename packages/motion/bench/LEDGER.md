@@ -98,7 +98,7 @@ refreshed. Add it to the scenario table above and as a column of the ledger.
 | BRI-45: Notify once per frame     | [#24](https://github.com/danbernardi/buttery-ui/pull/24) | +0.4 / +0.7   | +1.3 / +2.0    | −1.0 / −2.9    | −0.6 / −1.1      | +0.3 / +1.5       | –               |
 | BRI-44: Compare before converting | [#25](https://github.com/danbernardi/buttery-ui/pull/25) | −5.1 / −0.8   | +3.0 / +2.7    | +2.0 / −1.1    | −3.7 / −2.1      | +0.8 / +1.2       | −27.4 / −30.0   |
 | BRI-47: Lone transform fast path  | [#26](https://github.com/danbernardi/buttery-ui/pull/26) | −1.2 / +1.2   | −4.0 / −4.9    | −3.7 / −0.9    | −2.0 / −3.4      | +0.3 / −0.2       | +1.5 / +0.1     |
-| BRI-59: A Spring is one object    | [#PRNUM](https://github.com/danbernardi/buttery-ui/pull/PRNUM) | −53.6 / −46.5 | −32.5 / −38.9  | −22.9 / −28.2  | −15.0 / −29.8    | −57.6 / −55.2     | −27.0 / −33.1   |
+| BRI-59: A Spring is one object    | [#27](https://github.com/danbernardi/buttery-ui/pull/27) | −53.6 / −46.5 | −32.5 / −38.9  | −22.9 / −28.2  | −15.0 / −29.8    | −57.6 / −55.2     | −27.0 / −33.1   |
 
 Two changes were **not merged**, so the engine does not include them and the row after each is measured
 without it:
