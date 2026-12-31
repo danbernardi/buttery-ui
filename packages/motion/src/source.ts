@@ -21,6 +21,9 @@ export type Sources<S> = { [K in keyof S]: Source };
 /**
  * The value and velocity ({@link Motion}) of every source as of the frame being drawn, under
  * the same names as the sources.
+ *
+ * Only valid during the call it is passed to: a later version may reuse these objects from frame
+ * to frame. To keep a value, copy the number out (`const last = x.value`), not the object.
  */
 export type Samples<S extends Sources<S>> = { [K in keyof S]: Motion };
 

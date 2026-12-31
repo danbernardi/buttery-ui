@@ -30,6 +30,9 @@ export type Dispose = () => void;
  * in which any of them moved, however many did. The escape hatch for what {@link draw} doesn't
  * cover: canvas, SVG attributes, anything else. Nothing runs while every source is at Rest.
  *
+ * The {@link Samples} passed to `fn` are only valid during that call: copy out the numbers you
+ * need later, and don't keep the objects.
+ *
  * @returns A function that stops the callbacks and releases every subscription.
  *
  * @example
@@ -80,6 +83,11 @@ function cssName(name: string): string {
  * combines with a `transform` it writes: the browser applies `translate`, `rotate`, then
  * `scale`, then `transform`, all about the same `transform-origin`. So an animated `scale`
  * also scales a `translate()` written here.
+ *
+ * Fastest with one `draw()` per element that returns a `transform` string.
+ *
+ * The {@link Samples} passed to `fn` are only valid during that call: copy out the numbers you
+ * need later, and don't keep the objects.
  *
  * @param element - The element to write to.
  * @param sources - The Springs and Derived values to draw from, by name.

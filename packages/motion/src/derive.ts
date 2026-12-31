@@ -30,6 +30,8 @@ export interface Derived extends Source {
  * once when Reduced motion turns on or off, so an `fn` that checks {@link isReducedMotion} is
  * current at once). `fn` should be pure: it only turns numbers into a number.
  *
+ * The {@link Samples} passed to `fn` are only valid during that call: don't keep the objects.
+ *
  * A small composition helper, not a reactive framework: it follows exactly the sources it is
  * given, by name, like `draw`.
  *

@@ -135,6 +135,49 @@ scheduler.advance(1000);
 await toRest; // { finished: true }, x.value === 100
 ```
 
+## Performance
+
+A few hundred moving elements need no special care. With more, what you write and where matters more than the spring math:
+
+1. **Use one `draw()` per element, returning a `transform` string.** Give it every Spring the element needs, rather than a `draw()` for each: with 5 Springs per element, one `draw()` each cost 18–26% more library JavaScript (measured writing CSS variables).
+2. **Prefer `transform` to CSS variables when many elements move.** Most of the cost of a CSS variable is not in the library: the browser recalculates styles for every element whose variable changed. At 2,000 elements the library's own time was about the same, but the frame rate fell from 119 to 79 fps.
+3. **Past about 2,000 moving elements, draw to a `<canvas>` with `onFrame()`.** With 5 Springs per element, the DOM fell below 120 fps sooner, between 1,000 and 2,000.
+
+```ts
+import { draw, onFrame, spring } from '@buttery-ui/motion';
+
+// One draw() for everything that moves this card.
+const x = spring(0);
+const scale = spring(1);
+draw(card, { x, scale }, ({ x, scale }) => ({
+  transform: `translateX(${x.value}px) scale(${scale.value})`,
+}));
+
+// Thousands of dots: one onFrame() that follows every Spring and paints them all.
+const dots = Array.from({ length: 5000 }, () => ({ x: spring(0), y: spring(0) }));
+const sources = Object.fromEntries(dots.flatMap(({ x, y }, i) => [[`x${i}`, x], [`y${i}`, y]]));
+const context = canvas.getContext('2d')!;
+onFrame(sources, () => {
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  for (const { x, y } of dots) context.fillRect(x.value, y.value, 4, 4);
+});
+```
+
+Frame rate and JavaScript time per frame. Every element keeps getting new Targets, so about three in four move at any moment:
+
+| Elements | Springs each | `transform`     | CSS variables   | Canvas          |
+| -------- | ------------ | --------------- | --------------- | --------------- |
+| 1,000    | 1            | 120 fps, 1.0 ms | 120 fps, 0.8 ms | 120 fps, 0.7 ms |
+| 2,000    | 1            | 119 fps, 2.0 ms | 79 fps, 1.7 ms  | 120 fps, 0.9 ms |
+| 4,000    | 1            | 66 fps, 4.6 ms  | 39 fps, 4.0 ms  | 120 fps, 1.1 ms |
+| 1,000    | 5            | 120 fps, 1.8 ms | 108 fps, 2.6 ms | 120 fps, 1.2 ms |
+| 2,000    | 5            | 98 fps, 3.7 ms  | 53 fps, 5.6 ms  | 120 fps, 1.2 ms |
+| 4,000    | 5            | 44 fps, 8.9 ms  | 26 fps, 12.7 ms | 120 fps, 1.7 ms |
+
+Measured on an Apple M4 Pro, on battery, in Chrome 158 with a 120 Hz display: medians of three runs. The JavaScript time is the library's, plus the painting for the canvas. Phones are slower, so expect to reach these limits with fewer elements. The canvas column reads its Springs directly in a frame loop of its own. `onFrame()` adds to that: with 5 Springs each, about 0.4 ms a frame at 2,000 elements and 1.5 ms at 8,000, measured separately in headless Chromium.
+
+To measure your own changes to the engine, see the [performance ledger](bench/LEDGER.md) and the [stress page](../motion-stress/README.md).
+
 ## Size
 
 Minified and brotlied, with all dependencies (there are none), measured by [size-limit](https://github.com/ai/size-limit) in CI against each budget. A build over budget fails.

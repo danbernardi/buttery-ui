@@ -183,25 +183,34 @@ About 112 B of the 761 keep each method the same function every time it is read 
 
 ### Choosing a renderer and output
 
-From the same sweep, on the machine named in `0.2.0-92bde33` (120 Hz display). One run per point, so 1k × 5 differs from the median above. Each cell is fps / library JS per frame.
+Measured on the engine with every M5.2 change (`0cf3f34`), in the maintainer's own Chrome on the machine
+named in the sweep file (120 Hz display). Medians of three rounds; every run is in
+`packages/motion-stress/sweeps/0.2.0-0cf3f34-full.json`. Each cell is fps / library JS per frame.
 
 | Elements × layers | `transform`, one `draw()` | CSS variables, one `draw()` | CSS variables, `draw()` per layer | Canvas (library + paint) |
 | ----------------- | ------------------------- | --------------------------- | --------------------------------- | ------------------------ |
-| 1k × 1            | 120 / 0.95 ms             | 120 / 0.92 ms               | 120 / 0.81 ms                     | 120 / 0.51 + 0.51 ms     |
-| 2k × 1            | 120 / 2.10 ms             | 82 / 1.94 ms                | 81 / 1.89 ms                      | 120 / 0.35 + 0.74 ms     |
-| 3k × 1            | 87 / 4.01 ms              | –                           | –                                 | 120 / 0.34 + 0.90 ms     |
-| 4k × 1            | 69 / 4.92 ms              | 39 / 4.88 ms                | 39 / 4.58 ms                      | 120 / 0.41 + 0.97 ms     |
-| 8k × 1            | 30 / 13.05 ms             | –                           | –                                 | 120 / 1.04 + 1.51 ms     |
-| 1k × 5            | 120 / 2.16 ms             | 108 / 3.03 ms               | 100 / 3.66 ms                     | 120 / 0.77 + 0.59 ms     |
-| 2k × 5            | 91 / 5.00 ms              | 52 / 6.84 ms                | 47 / 8.55 ms                      | 120 / 1.15 + 0.83 ms     |
-| 3k × 5            | 54 / 9.25 ms              | –                           | –                                 | 120 / 1.61 + 1.06 ms     |
-| 4k × 5            | 41 / 12.24 ms             | 24 / 16.31 ms               | 22 / 20.27 ms                     | 120 / 2.25 + 1.42 ms     |
-| 8k × 5            | 18 / 28.23 ms             | –                           | –                                 | 94 / 5.14 + 4.07 ms      |
+| 1k × 1            | 120 / 0.99 ms             | 120 / 0.80 ms               | 120 / 0.75 ms                     | 120 / 0.33 + 0.41 ms     |
+| 2k × 1            | 119 / 1.97 ms             | 79 / 1.72 ms                | 80 / 1.62 ms                      | 120 / 0.22 + 0.67 ms     |
+| 3k × 1            | 89 / 3.12 ms              | 53 / 2.85 ms                | 53 / 2.70 ms                      | 120 / 0.17 + 0.77 ms     |
+| 4k × 1            | 66 / 4.61 ms              | 39 / 3.99 ms                | 39 / 3.78 ms                      | 120 / 0.21 + 0.88 ms     |
+| 8k × 1            | 29 / 11.53 ms             | 18 / 9.73 ms                | 19 / 9.02 ms                      | 120 / 0.30 + 1.21 ms     |
+| 1k × 5            | 120 / 1.75 ms             | 108 / 2.58 ms               | 102 / 3.05 ms                     | 120 / 0.57 + 0.59 ms     |
+| 2k × 5            | 98 / 3.65 ms              | 53 / 5.61 ms                | 50 / 6.88 ms                      | 120 / 0.49 + 0.71 ms     |
+| 3k × 5            | 62 / 6.20 ms              | 35 / 8.89 ms                | 32 / 11.16 ms                     | 120 / 0.61 + 0.83 ms     |
+| 4k × 5            | 44 / 8.90 ms              | 26 / 12.72 ms               | 24 / 15.83 ms                     | 120 / 0.81 + 0.93 ms     |
+| 8k × 5            | 21 / 20.95 ms             | 12 / 28.08 ms               | 11 / 34.19 ms                     | 120 / 1.78 + 1.46 ms     |
 
-- **A `draw()` per layer** costs 21–25% more library JS than one per element at 5 layers, with the
+- **A `draw()` per layer** costs 18–26% more library JS than one per element at 5 layers, with the
   same CSS-variable output.
-- **CSS variables** cost mostly browser time: at 2k × 1, library JS matches `transform` but the
-  frame rate falls from 120 to 82. At 5 layers they also cost about 30–40% more library JS.
+- **CSS variables** cost mostly browser time: at 2k × 1 they need slightly less library JS than
+  `transform`, but the frame rate falls from 119 to 79. At 5 layers they also cost 34–54% more library JS.
 - **A canvas** becomes the better choice where the DOM stops holding 120 fps. With `transform` that is
   between 2k and 3k elements at 1 layer, and between 1k and 2k at 5 layers. CSS variables fall
   short sooner: between 1k and 2k at 1 layer, and already at 1k at 5 layers.
+- **The canvas figures are a best case for the library:** the stress page reads each Spring directly in its own
+  frame loop, not through `onFrame()`, which also makes a Sample for every source. In headless Chromium,
+  drawing one square per element, all JS per frame at 8k × 5 was 1.4 ms with direct reads and 2.9 ms with
+  `onFrame()`; at 2k × 5, 0.3 and 0.7 ms.
+
+At 1k × 5 and 8k × 5 with `transform`, these rounds gave 1.75 and 20.95 ms, or 1.50× growth in cost per
+element: the same result as the BRI-59 sweep above (1.46×), on the same engine.
