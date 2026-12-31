@@ -98,6 +98,7 @@ refreshed. Add it to the scenario table above and as a column of the ledger.
 | BRI-45: Notify once per frame     | [#24](https://github.com/danbernardi/buttery-ui/pull/24) | +0.4 / +0.7   | +1.3 / +2.0    | −1.0 / −2.9    | −0.6 / −1.1      | +0.3 / +1.5       | –               |
 | BRI-44: Compare before converting | [#25](https://github.com/danbernardi/buttery-ui/pull/25) | −5.1 / −0.8   | +3.0 / +2.7    | +2.0 / −1.1    | −3.7 / −2.1      | +0.8 / +1.2       | −27.4 / −30.0   |
 | BRI-47: Lone transform fast path  | [#26](https://github.com/danbernardi/buttery-ui/pull/26) | −1.2 / +1.2   | −4.0 / −4.9    | −3.7 / −0.9    | −2.0 / −3.4      | +0.3 / −0.2       | +1.5 / +0.1     |
+| BRI-59: A Spring is one object    | [#PRNUM](https://github.com/danbernardi/buttery-ui/pull/PRNUM) | −53.6 / −46.5 | −32.5 / −38.9  | −22.9 / −28.2  | −15.0 / −29.8    | −57.6 / −55.2     | −27.0 / −33.1   |
 
 Two changes were **not merged**, so the engine does not include them and the row after each is measured
 without it:
@@ -152,6 +153,24 @@ Follow-ups, one change each: BRI-57 (read each Spring once), BRI-58 (named style
 (less memory per Spring). BRI-57's change, a generic form of BRI-58's and three smaller ones, all
 patched in together, reached about 2.0 ms at 1k and still grew about 1.4×, so BRI-57 and BRI-58
 alone are not expected to meet either target.
+
+### BRI-59: less memory per Spring
+
+A Spring became one object with shared methods, instead of about 20 closures. Measured in headless
+Chromium at 5 layers, so compare these with each other, not with the sweep table: the change still
+needs a sweep in the maintainer's own Chrome. Medians of 5 interleaved rounds, a fresh browser each
+time, ranges in brackets. Heap is Node 22, 40k moving Springs that nothing reads.
+
+| Engine             | Heap per moving Spring | Library JS, 1k      | Library JS, 8k         | Cost per element, 8k ÷ 1k |
+| ------------------ | ---------------------- | ------------------- | ---------------------- | ------------------------- |
+| Before (`36c0b59`) | 2,685 B                | 2.41 ms (2.31–2.59) | 27.26 ms (26.80–27.75) | 1.39× (1.34–1.50)         |
+| BRI-59 (`f793edb`) | 793 B                  | 1.92 ms (1.90–1.97) | 18.05 ms (17.75–18.11) | 1.16× (1.15–1.19)         |
+
+Growth is within the 1.3× target; the 1k time is still above its 1.36 ms target. This supports memory
+as the cause of the growth but does not isolate it, since the change also removes closure calls.
+
+About 144 B of the 793 keep each method the same function every time it is read (so
+`x.setTarget === x.setTarget`), and are the difference from the prototype's 649 B.
 
 ### Choosing a renderer and output
 
