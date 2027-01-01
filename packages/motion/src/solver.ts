@@ -7,13 +7,13 @@
  * restarts the analytic curve from there, so momentum carries through.
  */
 
-/** Raw spring physics. */
+/** Raw spring physics. Each must be a finite number above 0; anything else throws where it is given. */
 export interface PhysicsSetting {
-  /** Spring constant k: how hard the spring pulls toward its Target. */
+  /** Spring constant k: how hard the spring pulls toward its Target. Above 0. */
   stiffness: number;
-  /** Damping coefficient c: how quickly motion is slowed down. */
+  /** Damping coefficient c: how quickly motion is slowed down. Above 0: with none, it would never come to Rest. */
   damping: number;
-  /** Mass m of the moving value. Defaults to 1. */
+  /** Mass m of the moving value. Above 0. Defaults to 1. */
   mass?: number;
 }
 

@@ -35,10 +35,21 @@ npm install @buttery-ui/motion
 - **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity.
 - **Projection**: where a Coast with a given velocity comes to Rest. A Release uses it to choose a **Snap point**. A **Flick**, a Release faster than the flick velocity, always advances at least one Snap point.
 - **Layout animation**: turning a change in an element's **Layout box** (its position and size within its scroll containers) into spring motion. Its **Layout delta** is how far the element is drawn from its Layout box, which springs to zero. Scrolling is not a layout change, so it plays no motion.
-- **Reduced motion**: following the OS setting by default (a change in the OS is followed at once, mid-animation too), Springs settle with no overshoot and velocity-driven Effects switch off.
+- **Reduced motion**: following the OS setting by default (a change in the OS is followed at once, mid-animation too), Springs settle with no overshoot, however fast they are thrown, and velocity-driven Effects switch off.
 - **Time scale**: how fast engine time passes, used to slow down, pause or step through motion.
 
 Promises such as `setTarget()` resolve `{ finished: true }` at Rest, or `{ finished: false }` when interrupted. They never reject. `atRest` reads whether a Spring, or a whole Group, is at Rest now; the `rest` event fires as it comes to Rest.
+
+Invalid input throws a `RangeError` or `TypeError` at the call, in production too, and changes nothing. The message names the option, the value received and what is valid.
+
+| Input | Valid |
+| --- | --- |
+| A value, Target, Jump, Shift or velocity | Any finite number |
+| `duration` (in seconds), `stiffness`, `damping`, `mass`, `restDistance`, `restSpeed` | A finite number above 0 |
+| `bounce` | Between -1 and 1, both excluded |
+| A Preset | `'snappy'`, `'smooth'`, `'bouncy'` or `'gentle'` |
+
+For a change with no motion, call `jump()`: `duration: 0` throws. In the React hooks these errors throw inside React, so a `NaN` target unmounts the tree up to the nearest error boundary.
 
 ## Examples
 
@@ -142,7 +153,7 @@ function Drawer({ open }: { open: boolean }) {
 }
 ```
 
-- `useSpring(target, setting?, options?)` and `useGroup(targets, setting?, options?)` start at Rest at their targets. When a render passes a different target, the Spring (or only the Group members whose target changed) Retargets. A different setting is taken mid-flight with no jump; an equal setting written as a new object is no change. They can still be driven directly (`setTarget`, `jump`, `coast`, `draggable()`). Options, and a Group's keys, are read on first render. Unmounting stops them where they are, and a pending move resolves `{ finished: false }`.
+- `useSpring(target, setting?, options?)` and `useGroup(targets, setting?, options?)` start at Rest at their targets. When a render passes a different target, the Spring (or only the Group members whose target changed) Retargets. A different setting is taken mid-flight with no jump; an equal setting written as a new object is no change. They can still be driven directly (`setTarget`, `jump`, `coast`, `draggable()`): a Spring or Group member moved directly stays where it is, or keeps moving, until its own target prop changes. Options, and a Group's keys, are read on first render. Unmounting stops them where they are, and a pending move resolves `{ finished: false }`.
 - `useDerive(sources, fn)` uses the latest `fn` whenever it recomputes, and is disposed on unmount. Its sources are read on first render.
 - `useDraw(ref, sources, fn)` draws at once, at most once per frame a source moved, and again after every commit, so `fn` can use props and state. A property `fn` no longer returns is removed. It stops on unmount.
 - Reduced motion is one engine-wide setting, meant to be set once at the app root. `MotionProvider`'s `reducedMotion` prop (`true`, `false`, `'system'` or a `MotionPreference`) calls `setReducedMotion` for the whole engine once the provider mounts and whenever the prop changes, and puts the engine back to `'system'` (the default) when the provider unmounts. Leave the prop out to leave the engine setting alone. Springs read it from their next Target, so an in-app switch applies to Springs already on screen. `useReducedMotion()` reports the engine-wide value and re-renders when a provider changes it or the OS preference changes.
@@ -295,7 +306,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | `@buttery-ui/motion/gestures` (whole entry)              | 1.98 kB | 2 kB   |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.57 kB | 2.6 kB |
 | `import { layout } from '@buttery-ui/motion/layout'`     | 3.52 kB | 3.6 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 4.86 kB | 5 kB   |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 5.37 kB | 5.4 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 

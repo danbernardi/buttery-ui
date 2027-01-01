@@ -34,6 +34,9 @@ export type UseSpringOptions = SpringOptions;
  * driven directly (`setTarget`, `jump`, `coast`); a render then only moves it when `target`
  * itself changes.
  *
+ * Invalid input throws, as in `spring()`, and here it throws inside React: a `target` of `NaN` or
+ * an invalid `setting` unmounts the tree up to the nearest error boundary.
+ *
  * @param target - Where it rests: its first value, then its Target whenever this changes.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
  *   `{ stiffness, damping, mass }`. Defaults to `'smooth'`.
@@ -63,7 +66,13 @@ export function useSpring(target: number, setting?: SpringSetting, options: UseS
  * value for a member, that member Retargets from where it is, keeping its velocity, and the
  * others carry on undisturbed. A different `setting` is taken mid-flight with no jump.
  *
+ * Its members can also be driven directly (`setTarget`, `jump`, `coast`, a drag): a member
+ * moved directly keeps its position, or its motion, until its own value in `targets` changes.
+ *
  * The keys are read on first render: keep the same keys for the component's life.
+ *
+ * Invalid input throws, as in `group()`, and here it throws inside React: a member's target of
+ * `NaN` or an invalid `setting` unmounts the tree up to the nearest error boundary.
  *
  * @param targets - Each member's Target, by name, such as `{ x, y, scale }`.
  * @param setting - How every member moves. Defaults to `'smooth'`.
@@ -88,17 +97,21 @@ export function useGroup<K extends string>(
     setting,
   );
   const latest = useLatest(targets);
+  // The prop last applied for each member: a copy, since the caller may change its own object.
+  const applied = useRef({ ...targets });
   const targetsKey = JSON.stringify(targets);
   useEffect(() => {
     const next = latest.current;
     const changed: Partial<Record<K, number>> = {};
     let any = false;
     for (const name in box.springs) {
-      if (box.springs[name].target !== next[name]) {
+      // A new prop equal to the live Target is no Interruption.
+      if (next[name] !== applied.current[name] && next[name] !== box.springs[name].target) {
         changed[name] = next[name];
         any = true;
       }
     }
+    applied.current = { ...next };
     if (any) box.setTarget(changed);
   }, [box, targetsKey, latest]);
   return box;

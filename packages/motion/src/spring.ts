@@ -1,5 +1,6 @@
 import { decelerationRate, type Deceleration } from './deceleration.js';
 import { clamp, type Bounds } from './bounds.js';
+import { checkFinite, checkPositive } from './checks.js';
 import { emitTo, subscribe, type ListenerSets } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Loop, type Scheduler } from './scheduler.js';
@@ -17,17 +18,19 @@ export interface SpringOptions {
    * Distance from the Target, in the value's own units, within which the Spring may come to
    * Rest. By default it is relative to each move: 1/1000 of the distance travelled (counting the
    * momentum it starts with), with a tiny absolute minimum, so pixel and 0→1 Springs alike stop
-   * when they visibly stop. Set it for unusual units.
+   * when they visibly stop. Set it for unusual units. A finite number above 0; anything else throws.
    */
   restDistance?: number;
   /**
    * Speed, in units per second, below which the Spring may come to Rest (once it is also within
-   * the rest distance). Defaults to 10 × the rest distance in effect.
+   * the rest distance). Defaults to 10 × the rest distance in effect. A finite number above 0;
+   * anything else throws.
    */
   restSpeed?: number;
   /**
    * What this Spring does while Reduced motion is in effect (see {@link isReducedMotion}):
-   * `'snappy'` moves with the `snappy` Preset, settling quickly with no overshoot; `'instant'`
+   * `'snappy'` moves with the `snappy` Preset, settling quickly with no overshoot, however fast
+   * it was thrown (velocity toward the Target is capped, so it may drop there); `'instant'`
    * Jumps straight to each new Target; `'keep'` moves as usual, for motion that is itself the
    * content. It applies from each new Target. Defaults to `'snappy'`.
    */
@@ -38,14 +41,19 @@ export interface SpringOptions {
 export interface SetTargetOptions {
   /**
    * Velocity to start from, in units per second, instead of the current one:
-   * a Velocity handoff, e.g. from a pointer Release.
+   * a Velocity handoff, e.g. from a pointer Release. In Reduced motion, velocity toward the
+   * Target is capped at the most that doesn't overshoot it. Any finite number; anything else
+   * throws.
    */
   velocity?: number;
 }
 
 /** Options for {@link Spring.coast}. */
 export interface CoastOptions {
-  /** Velocity to glide from, in units per second, as a Release reports it. Defaults to the current one. */
+  /**
+   * Velocity to glide from, in units per second, as a Release reports it. Any finite number;
+   * anything else throws. Defaults to the current one.
+   */
   velocity?: number;
   /**
    * How quickly it slows: a Preset name or a raw rate (see {@link Deceleration}).
@@ -92,7 +100,11 @@ export interface Spring {
    * move, and it never rejects.
    *
    * In Reduced motion it moves with the `snappy` Preset instead, or Jumps to `target` and
-   * resolves `{ finished: true }` at once, as the Spring's `reducedMotion` option says.
+   * resolves `{ finished: true }` at once, as the Spring's `reducedMotion` option says. With
+   * `snappy` it never passes the Target: position stays continuous, but velocity toward the
+   * Target may drop at once, to the most that doesn't overshoot.
+   *
+   * A `target` or `velocity` that is not a finite number throws at the call, and changes nothing.
    *
    * @example
    * const { finished } = await x.setTarget(100);
@@ -113,6 +125,10 @@ export interface Spring {
    *
    * In Reduced motion it glides on the `sticky` Preset (or the given deceleration, if
    * stickier), or Jumps to where it would stop, as the Spring's `reducedMotion` option says.
+   * When it glides into a bound it stops there, and one that starts beyond a bound returns to it
+   * with no overshoot.
+   *
+   * A `velocity` that is not a finite number throws at the call, and changes nothing.
    *
    * @returns A promise that resolves `{ finished: true }` once it comes to Rest, or
    * `{ finished: false }` if interrupted first. It never rejects.
@@ -124,7 +140,8 @@ export interface Spring {
   /**
    * Moves straight to `value` with zero velocity and no motion (a Jump), at Rest.
    * Fires `change` if the value changed, then `rest` if the Spring was moving; the
-   * pending `setTarget` promise resolves `{ finished: false }`.
+   * pending `setTarget` promise resolves `{ finished: false }`. A `value` that is not a finite
+   * number throws, and changes nothing.
    */
   jump(value: number): void;
   /**
@@ -132,15 +149,17 @@ export interface Spring {
    * {@link SpringSetting}). A moving Spring continues from its current position and
    * velocity under the new setting, with no jump; it is not an
    * Interruption, so no event fires and the pending `setTarget` promise stays pending.
+   * In Reduced motion, velocity may drop, as for {@link Spring.setTarget}.
    * The setting is read once, when given: to change it, call this again rather than
-   * changing the object passed.
+   * changing the object passed. An invalid setting throws, and the Spring keeps the one it had.
    */
   setSetting(setting: SpringSetting): void;
   /**
    * Moves the position and the Target by `delta` together, keeping velocity exactly
    * (a Shift): for a change of reference frame, such as a layout change, that must
    * not show as motion. It is not an Interruption: a moving Spring keeps its course
-   * relative to the Target, and the pending `setTarget` promise stays pending.
+   * relative to the Target, and the pending `setTarget` promise stays pending. A `delta` that is
+   * not a finite number throws, and changes nothing.
    */
   shift(delta: number): void;
   /**
@@ -314,18 +333,22 @@ class SpringState implements Spring, Watchable, Job {
 
   /** {@link Spring.setTarget}. */
   private doSetTarget(next: number, { velocity }: SetTargetOptions = {}): Promise<SpringResult> {
+    checkFinite(next, 'Target given to setTarget()');
+    checkFinite(velocity ?? 0, 'velocity given to setTarget()');
     if (this.reduced('instant')) {
       this.doJump(next);
       return Promise.resolve({ finished: true });
     }
     const previousTarget = this.restAt;
     this.restart(next, velocity);
+    this.capVelocity();
     this.settleSpring();
     return this.begin(previousTarget);
   }
 
   /** {@link Spring.coast}. */
   private doCoast({ velocity, deceleration, bounds = {} }: CoastOptions = {}): Promise<SpringResult> {
+    checkFinite(velocity ?? 0, 'velocity given to coast()');
     this.sample(this.loop.time());
     const x = this.sampledValue;
     const v = velocity ?? this.sampledVelocity;
@@ -354,6 +377,7 @@ class SpringState implements Spring, Watchable, Job {
 
   /** {@link Spring.jump}. */
   private doJump(value: number) {
+    checkFinite(value, 'value given to jump()');
     const wasMoving = this.moving;
     const changed = wasMoving || value !== this.goal;
     this.restAt = this.goal = value;
@@ -371,11 +395,14 @@ class SpringState implements Spring, Watchable, Job {
     // Not a new move: the Target and the move's Rest thresholds stay as they are. A Coast
     // keeps gliding, and uses the new setting only for a spring move at its bound.
     this.settingCurve = curveFor(toPhysics(next));
-    if (!this.rate) this.restart(this.goal);
+    if (this.rate) return;
+    this.restart(this.goal);
+    this.capVelocity();
   }
 
   /** {@link Spring.shift}. */
   private doShift(delta: number) {
+    checkFinite(delta, 'delta given to shift()');
     this.goal += delta;
     this.restAt += delta;
     this.unsample();
@@ -417,14 +444,15 @@ class SpringState implements Spring, Watchable, Job {
     }
     if (time >= this.crossAt) {
       // The Coast crossed its bound: from that instant, a spring move toward the bound.
-      const d = this.d0 * Math.exp((this.rate * (this.t0 - this.crossAt)) / 1000);
-      this.v0 = -this.rate * d;
-      this.d0 = d + this.goal - this.restAt;
+      // It starts exactly on the bound, where the Coast's speed is its rate times what is left.
+      this.v0 = this.rate * (this.goal - this.restAt);
+      this.d0 = 0;
       this.goal = this.restAt;
       this.t0 = this.crossAt;
       this.rate = 0;
       this.crossAt = Infinity;
       this.curve = this.curveNow();
+      this.capVelocity();
       this.settleSpring();
     }
     const t = Math.max(0, time - this.t0) / 1000;
@@ -501,6 +529,20 @@ class SpringState implements Spring, Watchable, Job {
     return this.reduced('snappy') ? SNAPPY : this.settingCurve;
   }
 
+  /**
+   * In Reduced motion, caps the starting velocity of the spring move just set up, so that it
+   * never passes its Target. The `snappy` Preset is critically damped: it passes the Target only
+   * when it starts toward it faster than ω0 × the distance left. Velocity away is kept.
+   */
+  private capVelocity() {
+    if (this.curve !== SNAPPY) return;
+    const cap = -SNAPPY.w0 * this.d0;
+    if (this.d0 > 0) this.v0 = Math.max(this.v0, cap);
+    else if (this.d0 < 0) this.v0 = Math.min(this.v0, cap);
+    // At the Target, any velocity would carry it past.
+    else this.v0 = 0;
+  }
+
   /** Sets the Rest thresholds of a move that travels `travel`. */
   private settleWithin(travel: number) {
     this.restDistance = this.givenRestDistance ?? Math.max(REST_MIN, REST_FRACTION * travel);
@@ -535,7 +577,8 @@ class SpringState implements Spring, Watchable, Job {
 }
 
 /**
- * Creates a Spring at Rest at `initial`.
+ * Creates a Spring at Rest at `initial`. Throws a `RangeError` or `TypeError` for an initial value
+ * that is not a finite number, an invalid setting or an invalid Rest threshold.
  *
  * @param initial - The starting value, which is also the first Target.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
@@ -557,6 +600,9 @@ export function spring(
     reducedMotion = 'snappy',
   }: SpringOptions = {},
 ): Spring {
+  checkFinite(initial, 'initial value');
+  if (givenRestDistance !== undefined) checkPositive(givenRestDistance, 'restDistance');
+  if (givenRestSpeed !== undefined) checkPositive(givenRestSpeed, 'restSpeed');
   return new SpringState(
     initial,
     curveFor(toPhysics(setting)),

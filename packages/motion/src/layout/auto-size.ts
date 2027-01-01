@@ -86,6 +86,8 @@ const measure = (element: AutoSizeElement, dimension: keyof AutoSizeSprings<'bot
  * that keeps its natural size inside an outer element with `overflow: hidden`, and draw the
  * Springs onto the outer one.
  *
+ * An invalid setting or Rest threshold throws, as in `spring()`.
+ *
  * Call it only in a browser: it observes the element with a `ResizeObserver`.
  *
  * @param element - The element to measure and follow.
