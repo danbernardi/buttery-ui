@@ -64,6 +64,12 @@ button.onclick = async () => {
 
 `draw()` writes at most once per frame, and only the properties that changed. Call `stop()` to release everything. For canvas, SVG attributes or anything else, use `onFrame()`.
 
+#### When a callback throws
+
+A callback that throws affects only itself. In a frame, every Spring, listener and draw still runs, then the first error is thrown from the frame, so it reaches the console and your error reporting. Later errors in the same frame aren't reported until you fix the first. A `draw()` or `onFrame()` callback that threw isn't retried: it runs again when one of its sources next moves.
+
+Outside a frame, such as in a listener called by `jump()` or `setTarget()`, every listener runs and the change completes, with its `rest` event and promises. Then your call throws the first error. An error in the first run of `draw()` or `onFrame()`, as you create it, is thrown to you too.
+
 ### `@buttery-ui/motion/gestures`: drag, throw, Snap points
 
 ```ts
@@ -208,6 +214,8 @@ const toRest = x.setTarget(100);
 scheduler.advance(1000);
 await toRest; // { finished: true }, x.value === 100
 ```
+
+If a `draw()` callback or a listener throws, `frame()` and `advance()` throw its error, so the test fails. `frame()` finishes the frame first; `advance()` stops after that frame.
 
 ## Performance
 

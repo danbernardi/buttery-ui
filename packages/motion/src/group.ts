@@ -1,4 +1,4 @@
-import { listeners } from './listeners.js';
+import { finish, listeners } from './listeners.js';
 import type { Deceleration } from './deceleration.js';
 import type { Bounds } from './bounds.js';
 import type { SpringSetting } from './settings.js';
@@ -98,7 +98,9 @@ export interface Group<K extends string> {
   setSetting(setting: SpringSetting): void;
   /**
    * Subscribes `listener` to `event` (see {@link GroupEvents}). Listeners run
-   * synchronously, in the order they subscribed.
+   * synchronously, in the order they subscribed. One that throws stops nothing else, and its
+   * error is thrown afterwards (see {@link Spring.on}): a call that sets several members sets
+   * them all first.
    *
    * @returns A function that unsubscribes `listener`.
    *
@@ -179,17 +181,16 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
     },
     setTarget(targets, { velocity } = {}) {
       const set = keys.filter((key) => targets[key] !== undefined);
-      return together(
-        set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] })),
-        // Once the Group is at Rest, it is `finished` if every key set still has its Target.
-        () => set.every((key) => springs[key].target === targets[key]),
-      );
+      // Every member is set, even if a listener of one throws.
+      const results = finish(() => set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] })));
+      // Once the Group is at Rest, it is `finished` if every key set still has its Target.
+      return together(results, () => set.every((key) => springs[key].target === targets[key]));
     },
     coast({ velocity, deceleration, bounds } = {}) {
-      return together(
+      const results = finish(() =>
         keys.map((key) => springs[key].coast({ velocity: velocity?.[key], deceleration, bounds: bounds?.[key] })),
-        () => true,
       );
+      return together(results, () => true);
     },
     setSetting(next) {
       for (const key of keys) springs[key].setSetting(next);

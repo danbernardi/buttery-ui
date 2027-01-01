@@ -1,4 +1,4 @@
-import { listeners } from '../listeners.js';
+import { finish, listeners } from '../listeners.js';
 import { animationFrameScheduler, type Scheduler } from '../scheduler.js';
 import type { Spring } from '../spring.js';
 import { projection, type Deceleration } from '../deceleration.js';
@@ -132,7 +132,8 @@ export interface GestureElement {
 export interface Gesture {
   /**
    * Subscribes `listener` to `event` (see {@link GestureEvents}). Listeners run synchronously,
-   * in the order they subscribed.
+   * in the order they subscribed. One that throws stops nothing else: the other listeners and
+   * the gesture's next events still run, then the browser reports the first error.
    *
    * @returns A function that unsubscribes `listener`.
    */
@@ -265,14 +266,19 @@ export function gesture(
   // No ghost-image drag of images and links inside.
   const onNativeDrag = (e: PointerInput) => e.preventDefault();
 
-  const handlers: [string, (e: PointerInput) => void, boolean][] = [
-    ['pointerdown', onDown, false],
-    ['pointermove', onMove, false],
-    ['pointerup', onUp, false],
-    ['pointercancel', onCancel, false],
-    ['click', onClick, true],
-    ['dragstart', onNativeDrag, false],
-  ];
+  const handlers = (
+    [
+      ['pointerdown', onDown, false],
+      ['pointermove', onMove, false],
+      ['pointerup', onUp, false],
+      ['pointercancel', onCancel, false],
+      ['click', onClick, true],
+      ['dragstart', onNativeDrag, false],
+    ] as [string, (e: PointerInput) => void, boolean][]
+  ).map(([type, handler, capture]) => {
+    // Each runs to its end, with every event it fires, even if a listener throws.
+    return [type, (e: PointerInput) => finish(() => handler(e)), capture] as const;
+  });
   for (const [type, handler, capture] of handlers) element.addEventListener(type, handler, capture);
 
   return {
