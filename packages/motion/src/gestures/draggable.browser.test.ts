@@ -32,6 +32,10 @@ function setup(options: Omit<DraggableOptions, 'scheduler' | 'x' | 'y'> = {}, at
   return { el, scheduler, x, y, d };
 }
 
+/** Takes the pointer's capture away from `el` whenever it gets it, so a release outside it is lost. */
+const loseCapture = (el: HTMLElement) =>
+  el.addEventListener('gotpointercapture', (e) => el.releasePointerCapture(e.pointerId));
+
 /**
  * Drives the real mouse: down at the first point, through every other point one frame
  * (16 ms of virtual time) apart, then up.
@@ -365,14 +369,16 @@ describe('draggable', () => {
     });
 
     it('settles where a still Release would when the release was lost outside the element', async () => {
-      const { scheduler, x } = setup({ snapPoints: { x: [0, 200, 400] } });
-      // Leaves the element and lets go in one move, before the capture takes hold.
+      const { el, scheduler, x } = setup({ snapPoints: { x: [0, 200, 400] } });
+      loseCapture(el);
       await drag(scheduler, [
-        [250, 150],
-        [370, 150],
+        [150, 150],
+        [210, 150],
+        [270, 150],
+        [400, 150], // outside, where the element no longer sees the pointer
       ]);
       await commands.pointerMove(200, 150);
-      // At 120, where it was let go: it doesn't follow the pointer back, and isn't thrown.
+      // At 120, where it was last dragged: it doesn't follow the pointer back, and isn't thrown.
       expect(x.value).toBe(120);
       expect(x.target).toBe(200);
       expect(x.velocity).toBe(0);

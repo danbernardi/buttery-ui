@@ -44,6 +44,10 @@ function record(el: HTMLElement, options: Omit<GestureOptions, 'scheduler'> = {}
   };
 }
 
+/** Takes the pointer's capture away from `el` whenever it gets it, so a release outside it is lost. */
+const loseCapture = (el: HTMLElement) =>
+  el.addEventListener('gotpointercapture', (e) => el.releasePointerCapture(e.pointerId));
+
 /**
  * Drives the real mouse: down at the first point, through every other point one frame
  * (16 ms of virtual time) apart, then up.
@@ -332,16 +336,19 @@ describe('gesture', () => {
     it('cancels a drag already under way', async () => {
       const { el } = surface();
       const { scheduler, types } = record(el, { axis: 'x' });
+      loseCapture(el);
 
-      // Leaves the element and lets go in one move, before the capture takes hold.
       await drag(scheduler, [
         [250, 150],
-        [400, 150],
+        [270, 150],
+        [290, 150],
+        [400, 150], // outside, where the element no longer sees the pointer
       ]);
+      expect(types()).not.toContain('release');
       await commands.pointerMove(200, 150);
       await commands.pointerMove(150, 150);
 
-      expect(types()).toEqual(['press', 'dragStart', 'drag', 'cancel']);
+      expect(types()).toEqual(['press', 'dragStart', 'drag', 'drag', 'cancel']);
     });
 
     it('holds for a pen', async () => {
@@ -505,15 +512,17 @@ describe('gesture', () => {
     const { scheduler, types } = record(el, { axis: 'x' });
     let clicks = 0;
     button.addEventListener('click', () => clicks++);
-    // Leaves the element and lets go in one move, before the capture takes hold: Chromium
-    // sends the pointerup and its click elsewhere.
+    loseCapture(el);
+    // Lets go outside: the pointerup and its click go elsewhere.
     await drag(scheduler, [
       [250, 150],
+      [270, 150],
+      [290, 150],
       [400, 150],
     ]);
     await drag(scheduler, [[150, 150]]);
 
-    expect(types()).toEqual(['press', 'dragStart', 'drag', 'cancel', 'press', 'tap']);
+    expect(types()).toEqual(['press', 'dragStart', 'drag', 'drag', 'cancel', 'press', 'tap']);
     expect(clicks).toBe(1);
   });
 

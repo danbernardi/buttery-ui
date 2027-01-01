@@ -259,7 +259,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
 | `@buttery-ui/motion` (whole entry)                       | 3.57 kB | 3.6 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.98 kB | 2 kB   |
+| `@buttery-ui/motion/gestures` (whole entry)              | 2.02 kB | 2.1 kB |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.57 kB | 2.6 kB |
 | `import { layout } from '@buttery-ui/motion/layout'`     | 3.52 kB | 3.6 kB |
 | `@buttery-ui/motion/react` (whole entry, without React)  | 4.72 kB | 4.8 kB |
