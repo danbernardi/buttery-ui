@@ -266,11 +266,11 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
-| `@buttery-ui/motion` (whole entry)                       | 3.57 kB | 3.6 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.98 kB | 2 kB   |
-| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.57 kB | 2.6 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 3.52 kB | 3.6 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 4.72 kB | 4.8 kB |
+| `@buttery-ui/motion` (whole entry)                       | 3.75 kB | 3.8 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 2.11 kB | 2.2 kB |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.68 kB | 2.7 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 3.68 kB | 3.8 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 4.89 kB | 5 kB   |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
