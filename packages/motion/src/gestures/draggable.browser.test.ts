@@ -364,6 +364,30 @@ describe('draggable', () => {
       expect(x.target).toBe(200);
     });
 
+    it('settles where a still Release would when the release was lost outside the element', async () => {
+      const { scheduler, x } = setup({ snapPoints: { x: [0, 200, 400] } });
+      // Leaves the element and lets go in one move, before the capture takes hold.
+      await drag(scheduler, [
+        [250, 150],
+        [370, 150],
+      ]);
+      await commands.pointerMove(200, 150);
+      // At 120, where it was let go: it doesn't follow the pointer back, and isn't thrown.
+      expect(x.value).toBe(120);
+      expect(x.target).toBe(200);
+      expect(x.velocity).toBe(0);
+    });
+
+    it('does not move when the press was let go outside before the threshold', async () => {
+      const { scheduler, x } = setup();
+      await drag(scheduler, [
+        [298, 150],
+        [301, 150],
+      ]);
+      await commands.pointerMove(200, 150);
+      expect(x.value).toBe(0);
+    });
+
     it('leaves a resting element where it is when given up before it moved', async () => {
       const el = surface();
       const scheduler = createTestScheduler();

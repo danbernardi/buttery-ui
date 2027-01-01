@@ -93,7 +93,7 @@ new ResizeObserver(() => {
 }).observe(area);
 ```
 
-For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
+For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. A mouse or pen let go where the element can't see it ends the gesture as a cancel, and only the click that ends a real drag is kept from the content. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
 
 ### `@buttery-ui/motion/layout`: follow measured layout
 

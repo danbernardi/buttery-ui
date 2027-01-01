@@ -69,7 +69,10 @@ export interface GestureEvents {
   /**
    * The gesture ended without a Release: the browser took the pointer over (for example to
    * scroll), or the pointer moved mostly along the other axis before a drag began, so the
-   * gesture was given up.
+   * gesture was given up. Also fires for a lost release: a mouse or pen let go where the element
+   * couldn't see it, such as just outside it before a drag began. The gesture then ends when the
+   * pointer next moves over the element with no button held, or presses it again. No click is
+   * swallowed after a `cancel`.
    */
   cancel: GestureMove;
 }
@@ -109,6 +112,7 @@ interface PointerInput {
   readonly pointerId: number;
   readonly pointerType: string;
   readonly button: number;
+  readonly buttons: number;
   readonly clientX: number;
   readonly clientY: number;
   preventDefault(): void;
@@ -127,6 +131,13 @@ export interface GestureElement {
   /** Sends every later event of the pointer to this element, wherever the pointer goes. */
   setPointerCapture(pointerId: number): void;
 }
+
+/**
+ * How long after a Release, in milliseconds, a click still counts as the one that ends the drag.
+ * A mouse's click comes right after its `pointerup`, a touch's can come some frames later, and
+ * most touch drags get none.
+ */
+const CLICK_WINDOW = 300;
 
 /** A pointer gesture on one element. Create one with {@link gesture}. */
 export interface Gesture {
@@ -150,6 +161,14 @@ export interface Gesture {
  * the drag is swallowed. Native dragging of images and links inside is prevented. Along a single axis, a press that
  * moves mostly along the other axis is given up (`cancel`), leaving it to the browser, for
  * example to scroll.
+ *
+ * Only the click that belongs to a Release is swallowed: the first one within 300 ms of it, with
+ * no new press in between. Any other click reaches the content, such as a later one from the
+ * keyboard, or one after a drag that ended in `cancel`.
+ *
+ * A mouse or pen can let go outside the element before a drag begins, where the element can't
+ * see it. That lost release ends the gesture as a `cancel` once the pointer moves over the
+ * element with no button held, so the element never follows a pointer that isn't pressed.
  *
  * Give the element `touch-action` for the axes it drags along (such as `touch-action: pan-y`
  * for `axis: 'x'`), so touch drags are not taken over by scrolling.
@@ -183,7 +202,8 @@ export function gesture(
   // Where the pointer last was, in case the gesture must be cancelled without an event of its own.
   let last: GestureMove;
   let dragged = false;
-  let swallowClick = false;
+  // Until when a click belongs to the last Release, and is swallowed.
+  let swallowUntil = -Infinity;
 
   /** The pointer's movement since the press, along the gesture's axes only. */
   const along = ({ x, y }: Vector): Vector => ({ x: axis === 'y' ? 0 : x, y: axis === 'x' ? 0 : y });
@@ -203,7 +223,7 @@ export function gesture(
     last = move(e);
     dragged = false;
     // A drag that ended outside the element got no click to swallow; this press's click is its own.
-    swallowClick = false;
+    swallowUntil = -Infinity;
     tracker.reset();
     tracker.add(scheduler.now(), e.clientX, e.clientY);
     events.emit('press', { clientX: e.clientX, clientY: e.clientY });
@@ -212,6 +232,9 @@ export function gesture(
 
   const onMove = (e: PointerInput) => {
     if (e.pointerId !== pointerId) return;
+    // No button held: the release never reached the element. A pen in contact can hold another
+    // button than the main one, so any button counts.
+    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && e.buttons === 0) return end('cancel', move(e));
     tracker.add(scheduler.now(), e.clientX, e.clientY);
     const current = (last = move(e));
     if (!dragged) {
@@ -236,9 +259,9 @@ export function gesture(
   /** Ends the gesture: the pointer let go (`up`), or it was given up or taken over (`cancel`). */
   const end = (type: 'up' | 'cancel', current: GestureMove) => {
     pointerId = undefined;
-    swallowClick = dragged;
     if (type === 'cancel') return events.emit('cancel', current);
     if (!dragged) return events.emit('tap', current);
+    swallowUntil = scheduler.now() + CLICK_WINDOW;
     const velocity = along(tracker.velocity(scheduler.now()));
     events.emit('release', {
       ...current,
@@ -257,8 +280,8 @@ export function gesture(
     if (e.pointerId === pointerId) end('cancel', move(e));
   };
   const onClick = (e: PointerInput) => {
-    if (!swallowClick) return;
-    swallowClick = false;
+    if (scheduler.now() > swallowUntil) return;
+    swallowUntil = -Infinity;
     e.preventDefault();
     e.stopPropagation();
   };
