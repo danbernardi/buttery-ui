@@ -12,6 +12,20 @@ afterEach(async () => {
   cleanups.splice(0).forEach((cleanup) => cleanup());
 });
 
+/** Collects the errors that DOM listeners throw (the browser reports them to the window), as messages. */
+function uncaught() {
+  const errors: string[] = [];
+  const onError = (event: ErrorEvent) => {
+    event.preventDefault();
+    // Handled here: the test runner must not fail the run for it.
+    event.stopImmediatePropagation();
+    errors.push((event.error as Error).message);
+  };
+  window.addEventListener('error', onError, true);
+  cleanups.push(() => window.removeEventListener('error', onError, true));
+  return errors;
+}
+
 /** A 200×200 box at (100, 100) of the page. */
 function surface() {
   const el = document.createElement('div');
@@ -741,6 +755,67 @@ describe('draggable', () => {
         scheduler.advance(1000);
         expect(x.value).toBe(200);
       });
+    });
+  });
+
+  describe('a listener that throws', () => {
+    it.each(['release', 'tap', 'cancel'] as const)('still settles after a %s listener throws', async (type) => {
+      const errors = uncaught();
+      const { el, scheduler, x, d } = setup({ snapPoints: { x: [0, 300] } });
+      const results: Promise<SpringResult>[] = [];
+      d.on(type, () => {
+        throw new Error(type);
+      });
+      d.on('settle', ({ result }) => results.push(result));
+      // Moving, so that a tap catches it.
+      void x.setTarget(300);
+      scheduler.advance(50);
+      if (type === 'tap') await drag(scheduler, [[150, 150]]);
+      else {
+        await drag(
+          scheduler,
+          [
+            [150, 150],
+            [180, 150],
+          ],
+          { release: type === 'release' },
+        );
+      }
+      if (type === 'cancel') el.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' }));
+      expect(errors).toEqual([type]);
+      expect(results).toHaveLength(1);
+      scheduler.advance(5000);
+      await expect(results[0]).resolves.toEqual({ finished: true });
+    });
+
+    it('moves both Springs and still settles when a listener of one Spring throws', async () => {
+      const errors = uncaught();
+      const { scheduler, x, y, d } = setup({ snapPoints: { x: [0, 300], y: [0, 300] } });
+      const results: Promise<SpringResult>[] = [];
+      d.on('settle', ({ result }) => results.push(result));
+      const off = x.on('change', () => {
+        throw new Error('change');
+      });
+      x.on('start', () => {
+        throw new Error('start');
+      });
+      await drag(
+        scheduler,
+        [
+          [150, 150],
+          [180, 170],
+        ],
+        { release: false },
+      );
+      expect([x.value, y.value]).toEqual([30, 20]);
+      off();
+      scheduler.advance(500);
+      await commands.pointerUp();
+      expect(errors).toEqual(['change', 'start']);
+      expect([x.target, y.target]).toEqual([0, 0]);
+      scheduler.advance(5000);
+      expect(results).toHaveLength(1);
+      await expect(results[0]).resolves.toEqual({ finished: true });
     });
   });
 });

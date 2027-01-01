@@ -1,7 +1,7 @@
 import { decelerationRate, type Deceleration } from './deceleration.js';
 import { clamp, type Bounds } from './bounds.js';
 import { checkFinite, checkPositive } from './checks.js';
-import { emitTo, subscribe, type ListenerSets } from './listeners.js';
+import { emitTo, rethrow, subscribe, type Failure, type ListenerSets } from './listeners.js';
 import { isReducedMotion, type ReducedMotionBehavior } from './reduced.js';
 import { animationFrameScheduler, loopFor, type Job, type Loop, type Scheduler } from './scheduler.js';
 import { toPhysics, type SpringSetting } from './settings.js';
@@ -165,6 +165,11 @@ export interface Spring {
   /**
    * Subscribes `listener` to `event` (see {@link SpringEvents}). Listeners run
    * synchronously, in the order they subscribed.
+   *
+   * A listener that throws stops nothing else: the other listeners run and the Spring's move
+   * completes, with its `rest` event and promise. Then the first error is thrown: from the
+   * frame if the event fired in one (so it reaches the console), else from the call that fired
+   * it, such as `jump()` or `setTarget()`.
    *
    * @returns A function that unsubscribes `listener`; it gets no events after that.
    *
@@ -386,8 +391,10 @@ class SpringState implements Spring, Watchable, Job {
     this.moving = false;
     this.unsample();
     this.takePending()?.({ finished: false });
-    if (changed) this.placed(value);
-    if (wasMoving) this.emit('rest', undefined);
+    // Both fire, whatever their listeners throw; then the caller gets the first error.
+    const failure = changed ? this.placed(value) : undefined;
+    const restFailure = wasMoving ? this.emit('rest', undefined) : undefined;
+    rethrow(failure ?? restFailure);
   }
 
   /** {@link Spring.setSetting}. */
@@ -407,7 +414,7 @@ class SpringState implements Spring, Watchable, Job {
     this.restAt += delta;
     this.unsample();
     // A moving Spring reports its new position on the next frame, as usual.
-    if (!this.moving && delta !== 0) this.placed(this.goal);
+    if (!this.moving && delta !== 0) rethrow(this.placed(this.goal));
   }
 
   /** The loop's job: this object itself, so moving adds no closure. */
@@ -427,8 +434,9 @@ class SpringState implements Spring, Watchable, Job {
       arrived = this.takePending();
     }
     // At Rest, the sample is exactly the Target with zero velocity.
-    this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 });
-    if (!this.moving) this.emit('rest', undefined);
+    // A listener's error waits for the end of the frame, so this step and the frame complete.
+    this.loop.fail(this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 }));
+    if (!this.moving) this.loop.fail(this.emit('rest', undefined));
     arrived?.({ finished: true });
     return this.moving;
   }
@@ -500,11 +508,11 @@ class SpringState implements Spring, Watchable, Job {
     // Pending before any listener runs, so a listener's own Retarget interrupts it.
     this.pending = resolve;
     if (this.moving) {
-      this.emit('retarget', { previousTarget, target: this.restAt });
+      rethrow(this.emit('retarget', { previousTarget, target: this.restAt }));
     } else if (this.d0 !== 0 || this.v0 !== 0) {
       this.moving = true;
       this.loop.start(this);
-      this.emit('start', undefined);
+      rethrow(this.emit('start', undefined));
     } else {
       this.pending = undefined;
       resolve({ finished: true });
@@ -562,17 +570,19 @@ class SpringState implements Spring, Watchable, Job {
    * Tells listeners a Spring at Rest moved with no motion (a Jump or a Shift). It reads the time
    * first, as any reading does: a listener may start a frame job (a draw), after which the loop
    * holds its time until the next frame, so a Target set right after would otherwise start from
-   * the last frame's time, however long ago, and leap ahead on the next frame.
+   * the last frame's time, however long ago, and leap ahead on the next frame. Returns the
+   * first failure, as `emit` does.
    */
   private placed(value: number) {
     this.loop.time();
-    this.emit('change', { value, velocity: 0 });
+    return this.emit('change', { value, velocity: 0 });
   }
 
-  private emit<E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]) {
+  /** Calls the listeners of `event`, all of them, and returns the first failure, if any. */
+  private emit<E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]): Failure | undefined {
     // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
     if (event === 'change') moved(this, this.loop);
-    if (this.listenerSets) emitTo(this.listenerSets, event, payload);
+    return this.listenerSets && emitTo(this.listenerSets, event, payload);
   }
 }
 

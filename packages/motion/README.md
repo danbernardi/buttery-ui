@@ -75,6 +75,12 @@ button.onclick = async () => {
 
 `draw()` writes at most once per frame, and only the properties that changed. Call `stop()` to release everything. For canvas, SVG attributes or anything else, use `onFrame()`.
 
+#### When a callback throws
+
+A callback that throws affects only itself. In a frame, every Spring, listener and draw still runs, then the first error is thrown from the frame, so it reaches the console and your error reporting. Later errors in the same frame aren't reported until you fix the first. A `draw()` or `onFrame()` callback that threw isn't retried: it runs again when one of its sources next moves.
+
+Outside a frame, such as in a listener called by `jump()` or `setTarget()`, every listener runs and the change completes, with its `rest` event and promises. Then your call throws the first error. An error in the first run of `draw()` or `onFrame()`, as you create it, is thrown to you too.
+
 ### `@buttery-ui/motion/gestures`: drag, throw, Snap points
 
 ```ts
@@ -253,6 +259,8 @@ scheduler.advance(1000);
 await toRest; // { finished: true }, x.value === 100
 ```
 
+If a `draw()` callback or a listener throws, `frame()` and `advance()` throw its error, so the test fails. `frame()` finishes the frame first; `advance()` stops after that frame.
+
 ## Performance
 
 A few hundred moving elements need no special care. With more, what you write and where matters more than the spring math:
@@ -302,11 +310,11 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
-| `@buttery-ui/motion` (whole entry)                       | 3.57 kB | 3.6 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 2.02 kB | 2.1 kB |
-| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.57 kB | 2.6 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 3.52 kB | 3.6 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 5.37 kB | 5.4 kB |
+| `@buttery-ui/motion` (whole entry)                       | 4.21 kB | 4.3 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 2.11 kB | 2.2 kB |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 3.11 kB | 3.2 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 4.14 kB | 4.2 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 5.36 kB | 5.4 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 

@@ -11,6 +11,20 @@ afterEach(async () => {
   cleanups.splice(0).forEach((cleanup) => cleanup());
 });
 
+/** Collects the errors that DOM listeners throw (the browser reports them to the window), as messages. */
+function uncaught() {
+  const errors: string[] = [];
+  const onError = (event: ErrorEvent) => {
+    event.preventDefault();
+    // Handled here: the test runner must not fail the run for it.
+    event.stopImmediatePropagation();
+    errors.push((event.error as Error).message);
+  };
+  window.addEventListener('error', onError, true);
+  cleanups.push(() => window.removeEventListener('error', onError, true));
+  return errors;
+}
+
 /** A 200×200 box at (100, 100) of the page, with a button in its top-left corner. */
 function surface() {
   const el = document.createElement('div');
@@ -550,5 +564,23 @@ describe('gesture', () => {
     ]);
 
     expect(types()).toEqual([]);
+  });
+
+  it('still fires the events after one whose listener throws, and reports the error', async () => {
+    const errors = uncaught();
+    const { el } = surface();
+    const moving = { value: 0, velocity: 100, target: 1 };
+    const { g, scheduler, types } = record(el, { springs: [moving] });
+    for (const type of ['press', 'dragStart'] as const) {
+      g.on(type, () => {
+        throw new Error(type);
+      });
+    }
+    await drag(scheduler, [
+      [150, 150],
+      [180, 150],
+    ]);
+    expect(types()).toEqual(['press', 'catch', 'dragStart', 'drag', 'release']);
+    expect(errors).toEqual(['press', 'dragStart']);
   });
 });

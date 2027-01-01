@@ -33,6 +33,10 @@ export type Dispose = () => void;
  * The {@link Samples} passed to `fn` are only valid during that call: copy out the numbers you
  * need later, and don't keep the objects.
  *
+ * If `fn` throws, everything else in the frame still runs, then the frame throws the first error,
+ * so it reaches the console. `fn` is not retried: it runs again when a source next moves. An
+ * error on the first run, at once, is thrown to the caller.
+ *
  * @returns A function that stops the callbacks and releases every subscription.
  *
  * @example
@@ -88,6 +92,10 @@ function cssName(name: string): string {
  *
  * The {@link Samples} passed to `fn` are only valid during that call: copy out the numbers you
  * need later, and don't keep the objects.
+ *
+ * If `fn` throws, every other draw still runs in that frame, then the frame throws the first
+ * error, so it reaches the console. The element keeps its last styles until a source next moves,
+ * when `fn` runs again. An error on the first run, at once, is thrown to the caller.
  *
  * @param element - The element to write to.
  * @param sources - The Springs and Derived values to draw from, by name.
