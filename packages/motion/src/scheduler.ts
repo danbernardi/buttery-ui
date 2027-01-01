@@ -146,6 +146,11 @@ export interface Redraw {
 export interface Loop {
   /** The time every reading should use: the current frame's time while anything moves. */
   time(): number;
+  /**
+   * The time the frame being run started from, which is the time of the frame before it, or of
+   * the reading that started motion since. Outside a frame, the same as {@link Loop.time}.
+   */
+  frameStart(): number;
   /** Steps `job` every frame until its `step` returns false. */
   start(job: Job): void;
   /** Runs `job` once, in this frame if one is running (after the Springs), else in the next. */
@@ -174,6 +179,8 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   // reading by reading. Adding it up (rather than scaling the clock) keeps it continuous when
   // the Time scale changes mid-flight, so no Spring jumps.
   let frameTime = 0;
+  // Engine time before the frame being run; undefined outside a frame.
+  let startedAt: number | undefined;
   // The latest clock time seen; undefined before the first reading.
   let clock: number | undefined;
   let scale = 1;
@@ -219,6 +226,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     try {
       // A frame requested before a pause still arrives; it runs nothing and asks for no more.
       if (!paused) {
+        startedAt = frameTime;
         sync(time);
         run();
       }
@@ -227,6 +235,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
       // between does not ask for another. Only what is left asks for the next one, even if a
       // job throws.
       requested = false;
+      startedAt = undefined;
       if (busy()) request();
     }
   };
@@ -249,6 +258,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
 
   return {
     time,
+    frameStart: () => startedAt ?? time(),
     start(job) {
       jobs.add(job);
       request();
@@ -282,8 +292,13 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     },
     step(ms = 1000 / 60) {
       paused = true;
+      startedAt = frameTime;
       frameTime += ms * scale;
-      run();
+      try {
+        run();
+      } finally {
+        startedAt = undefined;
+      }
     },
   };
 }

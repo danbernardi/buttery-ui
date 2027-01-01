@@ -39,6 +39,8 @@ export const watchers: unique symbol = /* @__PURE__ */ Symbol('watchers');
  * while no one watches.
  */
 export interface Watchable extends Source {
+  /** Whether it is at Rest: a Spring that is, or a Derived value whose every source is. */
+  readonly atRest: boolean;
   [watchers]: Set<Watcher> | undefined;
 }
 
@@ -59,6 +61,18 @@ export function watch(source: Source, watcher: Watcher): () => void {
  */
 export function moved(source: Watchable, loop: Loop): void {
   source[watchers]?.forEach((watcher) => watcher(loop));
+}
+
+/**
+ * Whether every source is at Rest (internal). Asks no Derived value for its velocity, which would
+ * compute it. A Source of your own counts as at Rest while its velocity is 0.
+ */
+export function allAtRest<S extends Sources<S>>(sources: S): boolean {
+  for (const key in sources) {
+    const source: Source & Partial<Watchable> = sources[key];
+    if (!(source.atRest ?? source.velocity === 0)) return false;
+  }
+  return true;
 }
 
 /** Reads the value and velocity of every source, as of the current frame (internal). */
