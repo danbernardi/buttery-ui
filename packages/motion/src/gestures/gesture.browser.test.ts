@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
+import { loseCapture, uncaught } from '../../test/browser-helpers.js';
 import { createTestScheduler, setReducedMotion, spring, type TestScheduler } from '../index.js';
 import { gesture, type GestureEvents, type GestureOptions } from './index.js';
 
@@ -10,20 +11,6 @@ afterEach(async () => {
   await commands.pointerUp().catch(() => {});
   cleanups.splice(0).forEach((cleanup) => cleanup());
 });
-
-/** Collects the errors that DOM listeners throw (the browser reports them to the window), as messages. */
-function uncaught() {
-  const errors: string[] = [];
-  const onError = (event: ErrorEvent) => {
-    event.preventDefault();
-    // Handled here: the test runner must not fail the run for it.
-    event.stopImmediatePropagation();
-    errors.push((event.error as Error).message);
-  };
-  window.addEventListener('error', onError, true);
-  cleanups.push(() => window.removeEventListener('error', onError, true));
-  return errors;
-}
 
 /** A 200×200 box at (100, 100) of the page, with a button in its top-left corner. */
 function surface() {
@@ -57,10 +44,6 @@ function record(el: HTMLElement, options: Omit<GestureOptions, 'scheduler'> = {}
       log.filter((entry) => entry.type === type).map((entry) => entry.payload as GestureEvents[E]),
   };
 }
-
-/** Takes the pointer's capture away from `el` whenever it gets it, so a release outside it is lost. */
-const loseCapture = (el: HTMLElement) =>
-  el.addEventListener('gotpointercapture', (e) => el.releasePointerCapture(e.pointerId));
 
 /**
  * Drives the real mouse: down at the first point, through every other point one frame
@@ -459,6 +442,24 @@ describe('gesture', () => {
       expect(clicks.count).toBe(1);
     });
 
+    it('reaches the content from the keyboard, and from click(), right after a touch Release', async () => {
+      const { el, button } = surface();
+      const { scheduler, types } = record(el, { axis: 'x' });
+      const clicks = countClicks(button);
+
+      await touchDrag(scheduler);
+      await commands.touch('end');
+      expect(types().at(-1)).toBe('release');
+      button.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(clicks.count).toBe(1);
+      button.click();
+      expect(clicks.count).toBe(2);
+      // The pointer's own click may still come, and is still swallowed.
+      button.dispatchEvent(new PointerEvent('click', { pointerId: 2, bubbles: true, cancelable: true }));
+      expect(clicks.count).toBe(2);
+    });
+
     it('is still swallowed when it comes a little after the Release', async () => {
       const { el, button } = surface();
       const { scheduler } = record(el, { axis: 'x' });
@@ -468,9 +469,11 @@ describe('gesture', () => {
       await commands.touch('end');
       // Some browsers send a touch's click frames later. Chromium sends none for this drag.
       scheduler.advance(100);
-      button.click();
+      // An older browser's click is a MouseEvent, with no `pointerId`.
+      const click = () => button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      click();
       expect(clicks.count).toBe(0);
-      button.click();
+      click();
       expect(clicks.count).toBe(1);
     });
   });
@@ -567,7 +570,7 @@ describe('gesture', () => {
   });
 
   it('still fires the events after one whose listener throws, and reports the error', async () => {
-    const errors = uncaught();
+    const errors = uncaught(cleanups);
     const { el } = surface();
     const moving = { value: 0, velocity: 100, target: 1 };
     const { g, scheduler, types } = record(el, { springs: [moving] });

@@ -258,6 +258,39 @@ describe('usePresence', () => {
       expect(sheet()).toBeNull();
     });
 
+    it('stays mounted while dragged exactly onto where it was sent, until released there', () => {
+      const { scheduler, sheet, y } = caught();
+      act(() => y().jump(30));
+      act(() => y().jump(100)); // Held against the closed position.
+      act(() => scheduler.advance(5000));
+      expect(sheet()).not.toBeNull();
+      // A Release with no Snap points and no velocity: it already is where it was sent.
+      act(() => void y().coast({ velocity: 0 }));
+      act(() => scheduler.frame());
+      expect(sheet()).toBeNull();
+    });
+
+    it('unmounts when released exactly at the open position while `open` is still false', () => {
+      const { scheduler, sheet, y } = caught();
+      act(() => y().jump(0));
+      act(() => scheduler.advance(1000));
+      expect(sheet()).not.toBeNull();
+      act(() => void y().setTarget(0));
+      act(() => scheduler.frame());
+      expect(sheet()).toBeNull();
+    });
+
+    it('keeps waiting for the closed position after a Shift while held', () => {
+      const { scheduler, sheet, y } = caught();
+      act(() => y().shift(-20));
+      act(() => scheduler.advance(1000));
+      expect(sheet()).not.toBeNull();
+      act(() => y().jump(80)); // Where the Shift moved the closed position.
+      act(() => void y().coast({ velocity: 0 }));
+      act(() => scheduler.frame());
+      expect(sheet()).toBeNull();
+    });
+
     it('renders only once to close and once to unmount', () => {
       const { scheduler, seen, set, y } = setup(true);
       const before = seen.renders;
@@ -328,6 +361,43 @@ describe('usePresence', () => {
     act(() => scheduler.advance(5000));
     expect(y().value).toBe(80);
     expect(sheet()).toBeNull();
+  });
+
+  it('is held by a drag straight onto the closed position, with no Catch before it', () => {
+    const { scheduler, set, sheet, y } = setup(true);
+    act(() => y().jump(20));
+    set(false);
+    act(() => scheduler.frame());
+    act(() => y().jump(100));
+    act(() => scheduler.advance(5000));
+    expect(sheet()).not.toBeNull();
+    act(() => void y().setTarget(100));
+    act(() => scheduler.frame());
+    expect(sheet()).toBeNull();
+  });
+
+  it('still ends when a Spring that has arrived is Shifted while another one moves', () => {
+    const scheduler = createTestScheduler();
+    let box: Group<'x' | 'scale'> | undefined;
+    function Toast({ open }: { open: boolean }) {
+      box = useGroup({ x: open ? 0 : 300, scale: open ? 1 : 0.9 }, 'snappy');
+      const members = box;
+      useEffect(() => members.springs.scale.setSetting('gentle'), [members]);
+      return usePresence(open, [box]) ? createElement('output', { 'data-testid': 'toast' }) : null;
+    }
+    const view = render(provide(scheduler, createElement(Toast, { open: true })));
+    view.rerender(provide(scheduler, createElement(Toast, { open: false })));
+    const { x, scale } = box!.springs;
+    act(() => {
+      while (!x.atRest) scheduler.frame();
+    });
+    expect(scale.atRest).toBe(false);
+    act(() => x.shift(-20));
+    act(() => scheduler.frame());
+    expect(view.queryByTestId('toast')).not.toBeNull();
+    act(() => scheduler.advance(5000));
+    expect(x.value).toBe(280);
+    expect(view.queryByTestId('toast')).toBeNull();
   });
 
   it('stays mounted when closed while dragged, even if a drag event comes before the next frame', () => {
@@ -432,6 +502,45 @@ describe('usePresence', () => {
       act(() => scheduler.advance(50));
       act(() => void fade().setTarget(0.5));
       expect(y().atRest).toBe(false);
+      act(() => scheduler.advance(50));
+      expect(sheet()).not.toBeNull();
+      act(() => scheduler.advance(5000));
+      expect(sheet()).toBeNull();
+    });
+
+    it('is held by a drag of the instant one', () => {
+      const { scheduler, close, sheet, fade } = instant();
+      close();
+      act(() => scheduler.advance(50));
+      act(() => fade().jump(0.5));
+      act(() => scheduler.advance(5000));
+      expect(sheet()).not.toBeNull();
+      act(() => void fade().setTarget(0));
+      act(() => scheduler.frame());
+      expect(sheet()).toBeNull();
+    });
+
+    it('unmounts when the instant one Coasts to its end, and not when it has no velocity', () => {
+      const { scheduler, close, sheet, fade } = instant();
+      close();
+      act(() => scheduler.advance(50));
+      act(() => fade().jump(0.5));
+      act(() => void fade().coast({ velocity: 0 }));
+      act(() => scheduler.advance(5000));
+      expect(sheet()).not.toBeNull();
+      act(() => void fade().coast({ velocity: 1 }));
+      act(() => scheduler.frame());
+      expect(sheet()).toBeNull();
+    });
+
+    it('still ends when Reduced motion is switched on mid-exit, then it is given a new Target', () => {
+      const { scheduler, close, sheet, y, fade } = instant();
+      setReducedMotion(false);
+      close();
+      act(() => scheduler.advance(50));
+      expect([y().atRest, fade().atRest]).toEqual([false, false]);
+      setReducedMotion(true);
+      act(() => void fade().setTarget(0.5));
       act(() => scheduler.advance(50));
       expect(sheet()).not.toBeNull();
       act(() => scheduler.advance(5000));

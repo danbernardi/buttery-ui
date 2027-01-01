@@ -1,7 +1,7 @@
 import { clamp, sides, type Bounds } from '../bounds.js';
 import type { Deceleration } from '../deceleration.js';
 import type { Scheduler } from '../scheduler.js';
-import { finish, listeners } from '../listeners.js';
+import { deferErrors, listeners } from '../listeners.js';
 import type { Spring, SpringResult } from '../spring.js';
 import { gesture, type GestureEvents, type GestureElement } from './gesture.js';
 import { RESISTANCE, rubberBand } from './rubber-band.js';
@@ -301,7 +301,7 @@ export function draggable(
     handle: (payload: GestureEvents[E]) => Promise<SpringResult> | void = () => {},
   ) =>
     g.on(type, (payload) =>
-      finish(() => {
+      deferErrors(() => {
         const result = handle(payload);
         // A gesture event's payload is the draggable's too: DraggableEvents extends GestureEvents.
         events.emit(type, payload as DraggableEvents[E]);

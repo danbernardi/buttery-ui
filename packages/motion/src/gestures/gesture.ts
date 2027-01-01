@@ -1,4 +1,4 @@
-import { finish, listeners } from '../listeners.js';
+import { deferErrors, listeners } from '../listeners.js';
 import { animationFrameScheduler, type Scheduler } from '../scheduler.js';
 import type { Spring } from '../spring.js';
 import { projection, type Deceleration } from '../deceleration.js';
@@ -163,9 +163,9 @@ export interface Gesture {
  * moves mostly along the other axis is given up (`cancel`), leaving it to the browser, for
  * example to scroll.
  *
- * Only the click that belongs to a Release is swallowed: the first one within 300 ms of it, with
- * no new press in between. Any other click reaches the content, such as a later one from the
- * keyboard, or one after a drag that ended in `cancel`.
+ * Only the click that belongs to a Release is swallowed: the pointer's first one within 300 ms of
+ * it, with no new press in between. Any other click reaches the content, such as one from the
+ * keyboard at any time, or one after a drag that ended in `cancel`.
  *
  * A mouse or pen can let go outside the element before a drag begins, where the element can't
  * see it. That lost release ends the gesture as a `cancel` once the pointer moves over the
@@ -281,7 +281,8 @@ export function gesture(
     if (e.pointerId === pointerId) end('cancel', move(e));
   };
   const onClick = (e: PointerInput) => {
-    if (scheduler.now() > swallowUntil) return;
+    // One from the keyboard or `click()` is no pointer's: its `pointerId` is -1.
+    if (e.pointerId === -1 || scheduler.now() > swallowUntil) return;
     swallowUntil = -Infinity;
     e.preventDefault();
     e.stopPropagation();
@@ -300,7 +301,7 @@ export function gesture(
     ] as [string, (e: PointerInput) => void, boolean][]
   ).map(([type, handler, capture]) => {
     // Each runs to its end, with every event it fires, even if a listener throws.
-    return [type, (e: PointerInput) => finish(() => handler(e)), capture] as const;
+    return [type, (e: PointerInput) => deferErrors(() => handler(e)), capture] as const;
   });
   for (const [type, handler, capture] of handlers) element.addEventListener(type, handler, capture);
 

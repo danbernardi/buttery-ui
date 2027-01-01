@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { animationFrameScheduler, isReducedMotion, type Group, type Spring } from '../index.js';
+import { animationFrameScheduler, type Group, type Spring } from '../index.js';
+import { onUntold } from '../spring.js';
 import { useLatest } from './internal.js';
 import { useMotionContext } from './provider.js';
 
@@ -8,6 +9,13 @@ import { useMotionContext } from './provider.js';
  * is). The exit ends once it comes to Rest where it was last sent.
  */
 export type ExitMotion = Spring | Group<string>;
+
+/** One Spring of an exit, and how far its exit is. */
+interface Exit {
+  x: Spring;
+  sent: number;
+  state: 'unknown' | 'underway' | 'held' | 'arrived';
+}
 
 /**
  * Presence: whether to keep a subtree mounted. It is `true` while `open`, and stays `true`
@@ -27,8 +35,12 @@ export type ExitMotion = Spring | Group<string>;
  *   without sending it anywhere. This works with `draggable()`, and with `gesture()` and `jump()`.
  * - `open` stays the source of truth. A Release that settles the element open while `open` is
  *   `false` unmounts it on arrival, so set `open` from the draggable's `settle` event.
- * - An element let go mid-exit with nowhere to go (no Snap points and no velocity) stays mounted
+ * - A Jump to the Target is no arrival either. To cut an exit short, call `setTarget()` there
+ *   after the Jump.
+ * - An element released mid-exit with nowhere to go (no Snap points and no velocity) stays mounted
  *   where it was left, until you move it or open it.
+ * - An exit that starts while the pointer holds a drag perfectly still isn't held: it runs, and
+ *   unmounts the subtree on arrival unless the pointer moves first.
  *
  * It renders nothing per frame: the component re-renders only when `open` changes and when
  * the exit ends. The exit is checked from the first frame after `open` turns `false`, so a
@@ -60,7 +72,7 @@ export type ExitMotion = Spring | Group<string>;
  *   useEffect(() => {
  *     if (!present) return;
  *     const drag = draggable(ref.current!, { y, snapPoints: { y: [0, 400] } });
- *     // `target` is the Snap point it was let go toward.
+ *     // `target` is the Snap point it was released toward.
  *     drag.on('settle', () => setOpen(y.target === 0));
  *     return drag.dispose;
  *   }, [present, y, setOpen]);
@@ -78,51 +90,56 @@ export function usePresence(open: boolean, springs: readonly ExitMotion[]): bool
     if (!exiting) return;
     let done = false;
     // A Group's members are followed one by one: its own `rest` doesn't tell which were caught.
-    const springs = latest.current.flatMap((x): Spring[] => ('springs' in x ? Object.values(x.springs) : [x]));
-    // The last Target each Spring was sent to. A Jump changes `target` but not this, so a Catch or
-    // a drag is not an arrival.
-    const sent = new Map<Spring, number>();
-    // The Springs sent somewhere that have not arrived: moving, or stopped on the way.
-    const underway = new Set<Spring>();
+    const followed = latest.current
+      .flatMap((x): Spring[] => ('springs' in x ? Object.values(x.springs) : [x]))
+      // `sent`: the last Target it was sent to, NaN until known. A Jump changes `target` but not
+      // this, so a Catch or a drag is not an arrival, wherever it leaves the Spring.
+      // `state`: on its way there, arrived, or held on the way by a Jump; unknown until the exit
+      // had its chance to start, unless it has begun in an earlier effect.
+      .map((x): Exit => (x.atRest ? { x, sent: NaN, state: 'unknown' } : { x, sent: x.target, state: 'underway' }));
     const check = () => {
-      if (done || !springs.every((x) => x.atRest && x.target === sent.get(x))) return;
+      if (done || !followed.every((exit) => exit.state === 'arrived')) return;
       done = true;
       setPresent(false);
     };
-    const offs = springs.flatMap((x) => {
+    const offs = followed.flatMap((exit) => {
+      const { x } = exit;
       const send = () => {
-        sent.set(x, x.target);
-        underway.add(x);
+        exit.sent = x.target;
+        exit.state = 'underway';
       };
-      // Its exit may have begun in an earlier effect.
-      if (!x.atRest) send();
       return [
         x.on('start', send),
         x.on('retarget', send),
-        x.on('change', () => {
-          // Still moving: a Shift moves the Target, with no event of its own.
-          if (!x.atRest) return send();
-          // At Rest and placed elsewhere. In Reduced motion this may be an instant Spring given a
-          // new Target, which looks like any other Jump: it counts as sent there, so that the
-          // subtree can't stay mounted forever.
-          if (!underway.has(x) && isReducedMotion()) sent.set(x, x.target);
-          // A Spring let go exactly where it was sent has nowhere to move, so it fires no `rest`.
-          scheduler.requestFrame(check);
-        }),
         x.on('rest', () => {
-          if (x.target === sent.get(x)) underway.delete(x);
+          // Not if a Jump stopped it, nor if another `rest` listener sent it on.
+          if (exit.state === 'underway' && x.atRest) exit.state = 'arrived';
           check();
+        }),
+        onUntold(x, {
+          jump: () => {
+            if (exit.state !== 'unknown') exit.state = 'held';
+          },
+          shift: (delta) => (exit.sent += delta),
+          end: (target) => {
+            if (target !== undefined) exit.sent = target;
+            // A Coast with no velocity, as a Release may start, arrives only where it was sent before.
+            if (x.target === exit.sent) exit.state = 'arrived';
+            scheduler.requestFrame(check);
+          },
         }),
       ];
     });
     // A Spring with nowhere to move, or Jumped by a later effect of this commit, was sent where it
     // is once they have all run. React runs them in one task, so a microtask comes after them and
     // before any pointer event. The frame is for code that runs one synchronously, as tests do.
-    let recorded = false;
     const record = () => {
-      if (recorded) return;
-      recorded = true;
-      for (const x of springs) if (!underway.has(x)) sent.set(x, x.target);
+      for (const exit of followed) {
+        if (exit.state === 'unknown') {
+          exit.sent = exit.x.target;
+          exit.state = 'arrived';
+        }
+      }
     };
     void Promise.resolve().then(record);
     scheduler.requestFrame(() => {

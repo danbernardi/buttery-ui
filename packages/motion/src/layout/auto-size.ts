@@ -1,4 +1,5 @@
 import { spring, type Spring, type SpringOptions, type SpringResult } from '../spring.js';
+import { deferErrors } from '../listeners.js';
 import type { SpringSetting } from '../settings.js';
 
 /** Which of an element's sizes {@link autoSize} follows. */
@@ -125,12 +126,12 @@ export function autoSize<A extends AutoSizeAxis = 'height'>(
   }
 
   /** Expands or collapses, resolving once every Spring finishes its move. */
-  const toggle = async (expand: boolean): Promise<SpringResult> => {
+  const toggle = (expand: boolean): Promise<SpringResult> => {
     expanded = expand;
-    const results = await Promise.all(
+    const moves = deferErrors(() =>
       dimensions.map((dimension) => springs[dimension]!.setTarget(expand ? measure(element, dimension) : 0)),
     );
-    return { finished: results.every((result) => result.finished) };
+    return Promise.all(moves).then((results) => ({ finished: results.every((result) => result.finished) }));
   };
 
   // The content resized: an expanded Spring Retargets to its new size.
@@ -138,10 +139,12 @@ export function autoSize<A extends AutoSizeAxis = 'height'>(
   const { ResizeObserver } = globalThis as unknown as { ResizeObserver: new (callback: () => void) => Observer };
   const observer = new ResizeObserver(() => {
     if (!expanded) return;
-    for (const dimension of dimensions) {
-      const size = measure(element, dimension);
-      if (size !== springs[dimension]!.target) springs[dimension]!.setTarget(size);
-    }
+    deferErrors(() => {
+      for (const dimension of dimensions) {
+        const size = measure(element, dimension);
+        if (size !== springs[dimension]!.target) springs[dimension]!.setTarget(size);
+      }
+    });
   });
   observer.observe(element);
 

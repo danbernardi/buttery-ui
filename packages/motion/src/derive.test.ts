@@ -339,4 +339,67 @@ describe('a Derived value whose fn throws', () => {
     x.jump(4);
     expect(root.value).toBe(2);
   });
+
+  it('throws on every read, in the same frame too, until it succeeds', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(1, setting, { scheduler });
+    let broken = false;
+    const same = derive({ x }, ({ x }) => {
+      if (broken) throw new Error('broken');
+      return x.value;
+    });
+    expect(same.value).toBe(1);
+    broken = true;
+    x.setTarget(100);
+    scheduler.frame();
+    for (let i = 0; i < 2; i++) {
+      expect(() => same.value).toThrow('broken');
+      expect(() => same.velocity).toThrow('broken');
+    }
+    broken = false;
+    expect(same.value).toBe(x.value);
+    expect(same.velocity).toBeCloseTo(((x.value - 1) / (1000 / 60)) * 1000, 3);
+  });
+
+  it('measures its velocity from the last value it did compute', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    let broken = false;
+    const same = derive({ x }, ({ x }) => {
+      if (broken) throw new Error('broken');
+      return x.value;
+    });
+    x.setTarget(100);
+    scheduler.frame();
+    const from = same.value;
+    broken = true;
+    scheduler.frame();
+    expect(() => same.value).toThrow('broken');
+    broken = false;
+    scheduler.frame();
+    expect(same.velocity).toBeCloseTo(((x.value - from) / (2000 / 60)) * 1000, 3);
+  });
+
+  it('is disposed even if its last computation throws: it keeps its last value, and fn is not called again', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(1, setting, { scheduler });
+    let broken = false;
+    let runs = 0;
+    const same = derive({ x }, ({ x }) => {
+      runs++;
+      if (broken) throw new Error('broken');
+      return x.value;
+    });
+    expect(same.value).toBe(1);
+    x.setTarget(100);
+    scheduler.frame();
+    broken = true;
+    expect(() => same.dispose()).toThrow('broken');
+    runs = 0;
+    scheduler.advance(5000);
+    x.jump(5);
+    expect(same.value).toBe(1);
+    same.dispose();
+    expect(runs).toBe(0);
+  });
 });

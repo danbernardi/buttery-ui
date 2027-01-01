@@ -1,4 +1,4 @@
-import { finish, listeners } from './listeners.js';
+import { deferErrors, listeners } from './listeners.js';
 import type { Deceleration } from './deceleration.js';
 import type { Bounds } from './bounds.js';
 import { checkFinite } from './checks.js';
@@ -190,13 +190,13 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
       for (const key of set) checkFinite(targets[key], 'Target given to setTarget()', key);
       for (const key of keys) checkFinite(velocity?.[key] ?? 0, 'velocity given to setTarget()', key);
       // Every member is set, even if a listener of one throws.
-      const results = finish(() => set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] })));
+      const results = deferErrors(() => set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] })));
       // Once the Group is at Rest, it is `finished` if every key set still has its Target.
       return together(results, () => set.every((key) => springs[key].target === targets[key]));
     },
     coast({ velocity, deceleration, bounds } = {}) {
       for (const key of keys) checkFinite(velocity?.[key] ?? 0, 'velocity given to coast()', key);
-      const results = finish(() =>
+      const results = deferErrors(() =>
         keys.map((key) => springs[key].coast({ velocity: velocity?.[key], deceleration, bounds: bounds?.[key] })),
       );
       return together(results, () => true);

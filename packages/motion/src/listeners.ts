@@ -17,8 +17,8 @@ export interface Failure {
   error: unknown;
 }
 
-// Where a call in progress (see `finish`) keeps the first failure until it is done, if one is.
-let holder: { failure?: Failure } | undefined;
+// Where a call in progress (see `deferErrors`) keeps the first failure until it is done, if one is.
+let deferred: { failure?: Failure } | undefined;
 
 /**
  * Calls an event's listeners synchronously, in the order they subscribed, all of them even if
@@ -34,8 +34,8 @@ export function emitTo<Events, E extends keyof Events>(
 ): Failure | undefined {
   let failure: Failure | undefined;
   // A call that a listener makes throws to that listener, not to the call in progress here.
-  const outer = holder;
-  holder = undefined;
+  const outer = deferred;
+  deferred = undefined;
   sets[event]?.forEach((listener) => {
     try {
       listener(payload);
@@ -43,29 +43,29 @@ export function emitTo<Events, E extends keyof Events>(
       failure ??= { error };
     }
   });
-  holder = outer;
+  deferred = outer;
   return failure;
 }
 
-/** Throws the error of `failure`, if any: now, or at the end of the {@link finish} in progress (internal). */
+/** Throws the error of `failure`, if any: now, or at the end of the {@link deferErrors} in progress (internal). */
 export function rethrow(failure: Failure | undefined): void {
   if (!failure) return;
-  if (!holder) throw failure.error;
-  holder.failure ??= failure;
+  if (!deferred) throw failure.error;
+  deferred.failure ??= failure;
 }
 
 /**
  * Runs `run` to its end even if listeners throw on the way, then throws the first of their
  * errors (internal). For a call that emits more than once, or moves several Springs.
  */
-export function finish<T>(run: () => T): T {
-  const outer = holder;
-  const own: { failure?: Failure } = (holder = {});
+export function deferErrors<T>(run: () => T): T {
+  const outer = deferred;
+  const own: { failure?: Failure } = (deferred = {});
   let result: T;
   try {
     result = run();
   } finally {
-    holder = outer;
+    deferred = outer;
   }
   rethrow(own.failure);
   return result;

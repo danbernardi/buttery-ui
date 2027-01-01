@@ -12,5 +12,5 @@ A thrown element should glide and slow to a stop, not be pulled toward a point b
 
 - "Spring" now names the engine's moving value, not only spring physics: a Spring moves toward its **Target** or Coasts. The glossary says so.
 - A Coast that crosses its bounds becomes a spring move toward the bound at the exact crossing time, using the Spring's own setting, as native scroll views do. This stays closed-form and deterministic under the test scheduler.
-- Reduced motion applies to Coasts through each Spring's existing choice: `snappy` switches to the `sticky` deceleration, `instant` Jumps to the Projection, clamped to the bounds, `keep` is unchanged.
+- Reduced motion applies to Coasts through each Spring's existing choice: `snappy` switches to the `sticky` deceleration and stops the Coast at a bound it reaches (velocity that would carry it past is dropped), `instant` Jumps to the Projection, clamped to the bounds, `keep` is unchanged.
 - Constant acceleration (gravity, bouncing) and a public protocol for custom value types are left to a later milestone.
