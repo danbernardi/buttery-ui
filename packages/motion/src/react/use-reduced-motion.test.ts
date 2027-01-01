@@ -24,6 +24,7 @@ it('re-renders when the OS preference changes', () => {
   });
   expect(result.current).toBe(true);
   unmount();
-  expect(listeners.size).toBe(0);
+  // Only the engine's own listener is left, which it keeps for good.
+  expect(listeners.size).toBe(1);
   vi.unstubAllGlobals();
 });

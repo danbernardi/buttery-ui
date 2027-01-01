@@ -24,29 +24,48 @@ export interface Motion {
 }
 
 /**
- * Solve the spring for displacement d0 (= from - target) and initial velocity v0
- * after t seconds. Returns the displacement from the Target as `position`.
+ * The constants of one spring curve: everything its solution depends on except the start
+ * (displacement and velocity) and the time. Computed once when a curve starts, by
+ * {@link curveFor}, and reused by every {@link solveCurve} on that curve.
  */
-export function solveSpring(
-  { stiffness: k, damping: c, mass: m = 1 }: PhysicsSetting,
-  d0: number,
-  v0: number,
-  t: number,
-): Motion {
+export interface Curve {
+  /** Which solution applies: underdamped, critically damped or overdamped. */
+  readonly regime: 'under' | 'critical' | 'over';
+  /** Undamped angular frequency ω0 = √(k/m). */
+  readonly w0: number;
+  /** Underdamped: decay rate ζ·ω0 (0 otherwise). */
+  readonly a: number;
+  /** Underdamped: damped angular frequency ω0·√(1 - ζ²) (0 otherwise). */
+  readonly wd: number;
+  /** Overdamped: the slower-decaying root, -ζ·ω0 + ω0·√(ζ² - 1) (0 otherwise). */
+  readonly r1: number;
+  /** Overdamped: the faster-decaying root, -ζ·ω0 - ω0·√(ζ² - 1) (0 otherwise). */
+  readonly r2: number;
+}
+
+/** Computes the constants of a curve under `physics` (see {@link Curve}). */
+export function curveFor({ stiffness: k, damping: c, mass: m = 1 }: PhysicsSetting): Curve {
   const w0 = Math.sqrt(k / m);
   const zeta = c / (2 * Math.sqrt(k * m));
+  if (Math.abs(zeta - 1) < 1e-6) return { regime: 'critical', w0, a: 0, wd: 0, r1: 0, r2: 0 };
+  if (zeta < 1) return { regime: 'under', w0, a: zeta * w0, wd: w0 * Math.sqrt(1 - zeta * zeta), r1: 0, r2: 0 };
+  const s = w0 * Math.sqrt(zeta * zeta - 1);
+  return { regime: 'over', w0, a: 0, wd: 0, r1: -zeta * w0 + s, r2: -zeta * w0 - s };
+}
 
-  if (Math.abs(zeta - 1) < 1e-6) {
-    // Critically damped
+/**
+ * Solve the spring on `curve` for displacement d0 (= from - target) and initial velocity v0
+ * after t seconds. Returns the displacement from the Target as `position`.
+ */
+export function solveCurve({ regime, w0, a, wd, r1, r2 }: Curve, d0: number, v0: number, t: number): Motion {
+  if (regime === 'critical') {
     const b = v0 + w0 * d0;
     const e = Math.exp(-w0 * t);
     return { position: e * (d0 + b * t), velocity: e * (v0 - w0 * b * t) };
   }
 
-  if (zeta < 1) {
-    // Underdamped: oscillates around the target
-    const a = zeta * w0;
-    const wd = w0 * Math.sqrt(1 - zeta * zeta);
+  if (regime === 'under') {
+    // Oscillates around the target
     const e = Math.exp(-a * t);
     const cos = Math.cos(wd * t);
     const sin = Math.sin(wd * t);
@@ -57,9 +76,6 @@ export function solveSpring(
   }
 
   // Overdamped: sum of two decaying exponentials
-  const s = w0 * Math.sqrt(zeta * zeta - 1);
-  const r1 = -zeta * w0 + s;
-  const r2 = -zeta * w0 - s;
   const c2 = (v0 - r1 * d0) / (r2 - r1);
   const c1 = d0 - c2;
   const e1 = Math.exp(r1 * t);

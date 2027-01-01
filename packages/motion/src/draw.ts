@@ -1,3 +1,4 @@
+import type { Redraw } from './scheduler.js';
 import { sample, watchAll, type Samples, type Sources } from './source.js';
 
 export type { Samples, Sources };
@@ -29,6 +30,9 @@ export type Dispose = () => void;
  * in which any of them moved, however many did. The escape hatch for what {@link draw} doesn't
  * cover: canvas, SVG attributes, anything else. Nothing runs while every source is at Rest.
  *
+ * The {@link Samples} passed to `fn` are only valid during that call: copy out the numbers you
+ * need later, and don't keep the objects.
+ *
  * @returns A function that stops the callbacks and releases every subscription.
  *
  * @example
@@ -39,18 +43,34 @@ export type Dispose = () => void;
  */
 export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<S>) => void): Dispose {
   let live = true;
-  // One job per frame, however many sources moved: the loop holds each job once, and a job
-  // started during a frame runs after the Springs that started it, in that same frame.
-  const job = () => {
-    if (live) fn(sample(sources));
-    return false;
+  // One run per frame, however many sources moved: the loop queues the job once, and runs it
+  // after the Springs that moved it, in that same frame.
+  const job: Redraw = {
+    queued: false,
+    run: () => {
+      if (live) fn(sample(sources));
+    },
   };
-  const unwatch = watchAll(sources, (loop) => loop.start(job));
+  const unwatch = watchAll(sources, (loop) => loop.redraw(job));
   fn(sample(sources));
   return () => {
     live = false;
     unwatch();
   };
+}
+
+// CSS name of each property name seen so far, shared by every draw(): the conversion runs once
+// per name, not on every write. The set of names an app uses is small and fixed by its code.
+const cssNames = new Map<string, string>();
+
+/** Custom properties keep their name; camelCase ones become CSS names (backgroundColor → background-color). */
+function cssName(name: string): string {
+  let css = cssNames.get(name);
+  if (css === undefined) {
+    css = name.startsWith('--') ? name : name.replace(/[A-Z]/g, '-$&').toLowerCase();
+    cssNames.set(name, css);
+  }
+  return css;
 }
 
 /**
@@ -64,6 +84,11 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
  * `scale`, then `transform`, all about the same `transform-origin`. So an animated `scale`
  * also scales a `translate()` written here.
  *
+ * Fastest with one `draw()` per element that returns a `transform` string.
+ *
+ * The {@link Samples} passed to `fn` are only valid during that call: copy out the numbers you
+ * need later, and don't keep the objects.
+ *
  * @param element - The element to write to.
  * @param sources - The Springs and Derived values to draw from, by name.
  * @param fn - Returns the element's styles from each source's {@link Motion}.
@@ -76,17 +101,32 @@ export function onFrame<S extends Sources<S>>(sources: S, fn: (samples: Samples<
  * }));
  */
 export function draw<S extends Sources<S>>(element: Drawable, sources: S, fn: (samples: Samples<S>) => Style): Dispose {
-  let last: Record<string, string> = {};
-  // Custom properties keep their name; camelCase ones become CSS names (backgroundColor → background-color).
-  const write = (name: string, value: string) =>
-    element.style.setProperty(name.startsWith('--') ? name : name.replace(/[A-Z]/g, '-$&').toLowerCase(), value);
+  // What was last written, by property name: the value fn returned, and the string written for
+  // it. Kept across frames, so a frame builds no object of its own.
+  const values: Record<string, string | number> = {};
+  const texts: Record<string, string> = {};
+  const write = (name: string, value: string) => element.style.setProperty(cssName(name), value);
   return onFrame(sources, (samples) => {
-    const next: Record<string, string> = {};
     const style = fn(samples);
-    for (const name in style) if (style[name] !== undefined) next[name] = String(style[name]);
-    // A property no longer returned is written as '', which removes it.
-    for (const name in last) if (!(name in next)) write(name, '');
-    for (const name in next) if (last[name] !== next[name]) write(name, next[name]);
-    last = next;
+    // A property no longer returned (or returned as undefined) is written as '', which removes it.
+    for (const name in texts) {
+      if (style[name] === undefined) {
+        delete values[name];
+        delete texts[name];
+        write(name, '');
+      }
+    }
+    for (const name in style) {
+      const value = style[name];
+      // A value equal to the last one needs no string; one of another type (1 and '1') may
+      // still give the same string.
+      if (value === undefined || values[name] === value) continue;
+      values[name] = value;
+      const text = String(value);
+      if (texts[name] !== text) {
+        texts[name] = text;
+        write(name, text);
+      }
+    }
   });
 }

@@ -45,6 +45,10 @@ _Avoid_: Vector spring, multi-spring
 A value computed from the position and velocity of one or more **Springs** (or other **Derived values**), recomputed whenever they move.
 _Avoid_: Computed, transform, mapped value
 
+**Sample**:
+The position and velocity of a **Spring** or **Derived value** at one instant, as drawn in one frame.
+_Avoid_: Snapshot, state, frame, motion
+
 **Effect**:
 A ready-made **Derived value** driven by velocity, such as stretch or tilt, that makes motion feel physical.
 _Avoid_: Modifier, filter
@@ -108,6 +112,10 @@ _Avoid_: Overscroll, elastic, overdrag
 **Reduced motion**:
 The mode, following the user's OS setting by default, in which **Springs** settle with no overshoot and velocity-driven effects are switched off.
 _Avoid_: Cold butter mode
+
+**Buttery element**:
+An HTML or SVG element whose styles are bound to **Springs** and **Derived values**, so it shows their motion without re-rendering. It never names a **Target**.
+_Avoid_: Motion component, animated component, wrapper
 
 **Recipe**:
 A complete, documented component or interaction built on the motion engine to show one way of using it; an example to learn from, not the product.

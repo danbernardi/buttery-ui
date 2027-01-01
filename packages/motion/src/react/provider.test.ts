@@ -76,7 +76,7 @@ describe('MotionProvider: Reduced motion', () => {
   });
 
   it("puts the engine back to 'system' (the default) when it unmounts", () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {} }));
     const { unmount } = render(createElement(MotionProvider, { reducedMotion: true }));
     expect(isReducedMotion()).toBe(true);
     unmount();

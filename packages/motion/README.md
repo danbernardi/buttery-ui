@@ -35,7 +35,7 @@ npm install @buttery-ui/motion
 - **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity.
 - **Projection**: where a Coast with a given velocity comes to Rest. A Release uses it to choose a **Snap point**. A **Flick**, a Release faster than the flick velocity, always advances at least one Snap point.
 - **Layout animation**: turning a change in an element's **Layout box** (its position and size within its scroll containers) into spring motion. Its **Layout delta** is how far the element is drawn from its Layout box, which springs to zero. Scrolling is not a layout change, so it plays no motion.
-- **Reduced motion**: following the OS setting by default, Springs settle with no overshoot and velocity-driven Effects switch off.
+- **Reduced motion**: following the OS setting by default (a change in the OS is followed at once, mid-animation too), Springs settle with no overshoot and velocity-driven Effects switch off.
 - **Time scale**: how fast engine time passes, used to slow down, pause or step through motion.
 
 Promises such as `setTarget()` resolve `{ finished: true }` at Rest, or `{ finished: false }` when interrupted. They never reject. `atRest` reads whether a Spring, or a whole Group, is at Rest now; the `rest` event fires as it comes to Rest.
@@ -209,23 +209,80 @@ scheduler.advance(1000);
 await toRest; // { finished: true }, x.value === 100
 ```
 
+## Performance
+
+A few hundred moving elements need no special care. With more, what you write and where matters more than the spring math:
+
+1. **Use one `draw()` per element, returning a `transform` string.** Give it every Spring the element needs, rather than a `draw()` for each: with 5 Springs per element, one `draw()` each cost 18–26% more library JavaScript (measured writing CSS variables).
+2. **Prefer `transform` to CSS variables when many elements move.** Most of the cost of a CSS variable is not in the library: the browser recalculates styles for every element whose variable changed. At 2,000 elements the library's own time was about the same, but the frame rate fell from 119 to 79 fps.
+3. **Past about 2,000 moving elements, draw to a `<canvas>` with `onFrame()`.** With 5 Springs per element, the DOM fell below 120 fps sooner, between 1,000 and 2,000.
+
+```ts
+import { draw, onFrame, spring } from '@buttery-ui/motion';
+
+// One draw() for everything that moves this card.
+const x = spring(0);
+const scale = spring(1);
+draw(card, { x, scale }, ({ x, scale }) => ({
+  transform: `translateX(${x.value}px) scale(${scale.value})`,
+}));
+
+// Thousands of dots: one onFrame() that follows every Spring and paints them all.
+const dots = Array.from({ length: 5000 }, () => ({ x: spring(0), y: spring(0) }));
+const sources = Object.fromEntries(dots.flatMap(({ x, y }, i) => [[`x${i}`, x], [`y${i}`, y]]));
+const context = canvas.getContext('2d')!;
+onFrame(sources, () => {
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  for (const { x, y } of dots) context.fillRect(x.value, y.value, 4, 4);
+});
+```
+
+Frame rate and JavaScript time per frame. Every element keeps getting new Targets, so about three in four move at any moment:
+
+| Elements | Springs each | `transform`     | CSS variables   | Canvas          |
+| -------- | ------------ | --------------- | --------------- | --------------- |
+| 1,000    | 1            | 120 fps, 1.0 ms | 120 fps, 0.8 ms | 120 fps, 0.7 ms |
+| 2,000    | 1            | 119 fps, 2.0 ms | 79 fps, 1.7 ms  | 120 fps, 0.9 ms |
+| 4,000    | 1            | 66 fps, 4.6 ms  | 39 fps, 4.0 ms  | 120 fps, 1.1 ms |
+| 1,000    | 5            | 120 fps, 1.8 ms | 108 fps, 2.6 ms | 120 fps, 1.2 ms |
+| 2,000    | 5            | 98 fps, 3.7 ms  | 53 fps, 5.6 ms  | 120 fps, 1.2 ms |
+| 4,000    | 5            | 44 fps, 8.9 ms  | 26 fps, 12.7 ms | 120 fps, 1.7 ms |
+
+Measured on an Apple M4 Pro, on battery, in Chrome 158 with a 120 Hz display: medians of three runs. The JavaScript time is the library's, plus the painting for the canvas. Phones are slower, so expect to reach these limits with fewer elements. The canvas column reads its Springs directly in a frame loop of its own. `onFrame()` adds to that: with 5 Springs each, about 0.4 ms a frame at 2,000 elements and 1.5 ms at 8,000, measured separately in headless Chromium.
+
+To measure your own changes to the engine, see the [performance ledger](bench/LEDGER.md) and the [stress page](../motion-stress/README.md).
+
 ## Size
 
 Minified and brotlied, with all dependencies (there are none), measured by [size-limit](https://github.com/ai/size-limit) in CI against each budget. A build over budget fails.
 
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
-| `@buttery-ui/motion` (whole entry)                       | 2.91 kB | 3 kB   |
-| `@buttery-ui/motion/gestures` (whole entry)              | 1.94 kB | 2 kB   |
-| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.01 kB | 2.1 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 2.86 kB | 2.9 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 4.04 kB | 4.1 kB |
+| `@buttery-ui/motion` (whole entry)                       | 3.57 kB | 3.6 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 1.98 kB | 2 kB   |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.57 kB | 2.6 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 3.52 kB | 3.6 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 4.72 kB | 4.8 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
 ## Docs in your editor
 
 Every public export has TSDoc, with examples, so editors and coding agents can explain the API inline.
+
+## Contributing: the speed rule
+
+The engine must never get slower by accident. Two tools measure it, from the repo root:
+
+```sh
+pnpm motion:bench   # Node microbenchmark: cost per frame of Springs, draw(), Derived values and setTarget(), at 1k and 8k elements
+pnpm motion:stress  # browser stress page on :4310: open it in a visible tab of your own Chrome
+```
+
+- **Every change to the engine source** runs `pnpm motion:bench` and puts the change against the committed baseline (the table it prints) in the PR description. A scenario more than 10% slower needs a stated reason.
+- **A perf change** rebases onto the branch it merges into and re-runs the benchmark there and on the change, back to back, just before merging. In the same PR it adds its row to the ledger and refreshes the baseline (`pnpm motion:bench:baseline`). One that makes any scenario slower beyond the noise band is not merged.
+
+The ledger, the noise band and the back-to-back commands are in [`bench/LEDGER.md`](bench/LEDGER.md); the stress page's workflow is in [`packages/motion-stress`](../motion-stress/README.md). The benchmark only reports: it never runs in CI.
 
 ## License
 

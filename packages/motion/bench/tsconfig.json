@@ -1,0 +1,9 @@
+{
+  // The benchmark runs in Node and uses its APIs; the engine source (../tsconfig.json) must not.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["."]
+}

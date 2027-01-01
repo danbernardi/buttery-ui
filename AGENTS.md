@@ -10,3 +10,18 @@ For every change to how the UI looks (you create, change, or delete a component,
 3. ALWAYS inform the user about the `/ui-review` skill after a change the user can see: "Use the /ui-review skill to see the changed components in Storybook"
 
 <!-- END:storybook-skills -->
+
+## Performance
+
+Applies to every change to the motion engine source (`packages/motion/src`): features and refactors as well as perf work.
+
+1. Run `pnpm motion:bench` and paste the table it prints (the change against the committed baseline) into the PR description.
+2. A scenario more than 10% slower needs a stated reason in the PR description.
+
+A perf ticket (one whose goal is speed) also, in the same PR:
+
+- rebases onto the branch it merges into (for M5.2, `feat/motion-m5.2-perf`), then re-runs the benchmark on that branch and on the candidate, back to back, just before merging;
+- adds its row to the ledger and refreshes the baseline (`pnpm motion:bench:baseline`);
+- merges only if every scenario is as fast or faster: a scenario slower beyond the noise band blocks the merge.
+
+The noise band, the back-to-back commands, the ledger and how to add a scenario are in `packages/motion/bench/LEDGER.md`. Read it before measuring. The browser stress page (`packages/motion-stress/README.md`) checks real-browser targets; it needs a person's own visible Chrome tab.

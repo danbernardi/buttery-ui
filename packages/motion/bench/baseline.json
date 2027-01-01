@@ -1,0 +1,68 @@
+{
+  "engine": "bri-59-smaller-spring@f793edb",
+  "machine": "Apple M4 Pro, macOS 15.6, Battery Power",
+  "node": "v22.18.0",
+  "createdAt": "2026-12-31T23:10:32.404Z",
+  "scenarios": {
+    "derive-1/1k": {
+      "medianMs": 0.29108300000001464,
+      "rmePct": 0.9927259645897659,
+      "samples": 7775
+    },
+    "derive-1/8k": {
+      "medianMs": 2.3734170000006998,
+      "rmePct": 1.1597076200790293,
+      "samples": 963
+    },
+    "derive-5/1k": {
+      "medianMs": 0.9274369999999976,
+      "rmePct": 1.4480787903245453,
+      "samples": 2474
+    },
+    "derive-5/8k": {
+      "medianMs": 10.883875000000103,
+      "rmePct": 2.636029584327336,
+      "samples": 320
+    },
+    "draw-constant/1k": {
+      "medianMs": 0.22554100000002109,
+      "rmePct": 0.9811310625540122,
+      "samples": 10059
+    },
+    "draw-constant/8k": {
+      "medianMs": 1.7644374999999854,
+      "rmePct": 0.8319528385799482,
+      "samples": 1327
+    },
+    "draw/1k": {
+      "medianMs": 0.14943700000000604,
+      "rmePct": 1.429727954036576,
+      "samples": 14603
+    },
+    "draw/8k": {
+      "medianMs": 1.1439159999999902,
+      "rmePct": 1.4284756009282644,
+      "samples": 1967
+    },
+    "setTarget-storm/1k": {
+      "medianMs": 0.059292000000027656,
+      "rmePct": 0.9969985184710489,
+      "samples": 37137
+    },
+    "setTarget-storm/8k": {
+      "medianMs": 0.5402500000000146,
+      "rmePct": 1.5474402258102304,
+      "samples": 4064
+    },
+    "springs/1k": {
+      "medianMs": 0.023000000000024556,
+      "rmePct": 0.09461787799080401,
+      "samples": 94085
+    },
+    "springs/8k": {
+      "medianMs": 0.18637499999999818,
+      "rmePct": 0.11411627930012029,
+      "samples": 11741
+    }
+  }
+}

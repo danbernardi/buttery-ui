@@ -1,6 +1,6 @@
 import { isReducedMotion } from './reduced.js';
 import type { Loop } from './scheduler.js';
-import { moved, sample, watchAll, type Samples, type Source, type Sources } from './source.js';
+import { moved, sample, watchAll, watchers, type Samples, type Source, type Sources, type Watchable } from './source.js';
 
 /**
  * A value computed from the value and velocity of one or more sources (Springs or other
@@ -29,6 +29,8 @@ export interface Derived extends Source {
  * once per frame in which a source moved; in a frame where no source moved, nothing runs (except
  * once when Reduced motion turns on or off, so an `fn` that checks {@link isReducedMotion} is
  * current at once). `fn` should be pure: it only turns numbers into a number.
+ *
+ * The {@link Samples} passed to `fn` are only valid during that call: don't keep the objects.
  *
  * A small composition helper, not a reactive framework: it follows exactly the sources it is
  * given, by name, like `draw`.
@@ -80,7 +82,8 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
     stale = true;
     moved(self, on);
   });
-  const self: Derived = {
+  const self: Derived & Watchable = {
+    [watchers]: undefined,
     get value() {
       read();
       return value;

@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { isReducedMotion, setReducedMotion, type ReducedMotionSetting, type Scheduler } from '../index.js';
+import { followSystem } from '../reduced.js';
 
 /** What a {@link MotionProvider} passes down to the hooks under it (internal). */
 export interface MotionContextValue {
@@ -87,6 +88,8 @@ interface ChangingQuery {
  */
 const subscribe = (onChange: () => void) => {
   engineListeners.add(onChange);
+  // The engine listens first, even while the setting is forced: `onChange` reads its answer.
+  followSystem();
   const query = (globalThis as { matchMedia?: (query: string) => ChangingQuery }).matchMedia?.(
     '(prefers-reduced-motion: reduce)',
   );
