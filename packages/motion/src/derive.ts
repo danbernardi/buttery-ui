@@ -37,9 +37,9 @@ export interface Derived extends Source {
  * measured from there. `fn` should be pure: it only turns numbers into a number.
  *
  * Only Springs and Derived values report that they moved, and so cause a recompute and a redraw.
- * A Source of your own is accepted, but it is read again only when one of those beside it moves:
- * a value derived from your own Sources alone keeps its first result. To have a number of your own
- * followed, put it in a Spring and `jump()` it.
+ * A Source of your own is accepted, but it can't report a move: count on it being read again only
+ * when one of those beside it moves. A value derived from your own Sources alone doesn't follow
+ * them. To have a number of your own followed, put it in a Spring and `jump()` it.
  *
  * The {@link Samples} passed to `fn` are only valid during that call: don't keep the objects.
  *
