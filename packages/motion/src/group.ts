@@ -1,6 +1,7 @@
 import { finish, listeners } from './listeners.js';
 import type { Deceleration } from './deceleration.js';
 import type { Bounds } from './bounds.js';
+import { checkFinite } from './checks.js';
 import type { SpringSetting } from './settings.js';
 import { spring, type Spring, type SpringOptions, type SpringResult } from './spring.js';
 
@@ -15,7 +16,7 @@ export interface GroupSetTargetOptions<K extends string> {
   /**
    * Velocity to start from, per key, in units per second, instead of that member's
    * current one: a Velocity handoff, e.g. from a pointer Release. Keys left out keep
-   * their current velocity.
+   * their current velocity. Each is a finite number; anything else throws.
    */
   velocity?: Partial<Record<K, number>>;
 }
@@ -24,7 +25,7 @@ export interface GroupSetTargetOptions<K extends string> {
 export interface GroupCoastOptions<K extends string> {
   /**
    * Velocity to glide from, per key, in units per second, as a Release reports it. Keys left
-   * out glide on their current velocity.
+   * out glide on their current velocity. Each is a finite number; anything else throws.
    */
   velocity?: Partial<Record<K, number>>;
   /** How quickly every member slows (see {@link Deceleration}). Defaults to `'slippery'`. */
@@ -73,7 +74,8 @@ export interface Group<K extends string> {
    * @returns A promise that resolves `{ finished: true }` once the whole Group is at Rest
    * with each key set still at its Target here, or `{ finished: false }` as soon as one of
    * those members is interrupted (by a Retarget or a Jump, through the Group or on its own).
-   * Setting other keys does not interrupt it. It never rejects.
+   * Setting other keys does not interrupt it. It never rejects: a Target or velocity that is not
+   * a finite number throws at the call, before any member moves.
    *
    * @example
    * const { finished } = await box.setTarget({ x: 100, y: 40 });
@@ -85,7 +87,8 @@ export interface Group<K extends string> {
    *
    * @returns A promise that resolves `{ finished: true }` once the whole Group is at Rest
    * after every member's Coast came to Rest, or `{ finished: false }` as soon as one member
-   * is interrupted. It never rejects.
+   * is interrupted. It never rejects: a velocity that is not a finite number throws at the call,
+   * before any member moves.
    *
    * @example
    * box.coast({ velocity: release.velocity, bounds: { x: { min: 0, max: 400 } } });
@@ -93,7 +96,8 @@ export interface Group<K extends string> {
   coast(options?: GroupCoastOptions<K>): Promise<SpringResult>;
   /**
    * Changes every member's setting at once, mid-flight, with no jump (see
-   * {@link Spring.setSetting}). To change one member only, call it on that member.
+   * {@link Spring.setSetting}). To change one member only, call it on that member. An invalid
+   * setting throws, and every member keeps the one it had.
    */
   setSetting(setting: SpringSetting): void;
   /**
@@ -112,7 +116,7 @@ export interface Group<K extends string> {
 
 /**
  * Creates a Group with one Spring per key of `initial`, each at Rest at its value and
- * moving with `setting`.
+ * moving with `setting`. Throws for invalid input, as {@link spring} does.
  *
  * @param initial - The members' keys and starting values.
  * @param setting - How every member moves: a Preset name, `{ duration, bounce }` or raw
@@ -125,6 +129,7 @@ export interface Group<K extends string> {
  */
 export function group<K extends string>(initial: Record<K, number>, setting?: SpringSetting, options?: GroupOptions): Group<K> {
   const keys = Object.keys(initial) as K[];
+  for (const key of keys) checkFinite(initial[key], 'initial value', key);
   const springs = {} as Record<K, Spring>;
   const { on, emit } = listeners<GroupEvents>();
   // How many members are moving; the Group is at Rest when none is. Members start at Rest.
@@ -181,12 +186,16 @@ export function group<K extends string>(initial: Record<K, number>, setting?: Sp
     },
     setTarget(targets, { velocity } = {}) {
       const set = keys.filter((key) => targets[key] !== undefined);
+      // Every member is checked before any moves, so a call with an invalid value changes nothing.
+      for (const key of set) checkFinite(targets[key], 'Target given to setTarget()', key);
+      for (const key of keys) checkFinite(velocity?.[key] ?? 0, 'velocity given to setTarget()', key);
       // Every member is set, even if a listener of one throws.
       const results = finish(() => set.map((key) => springs[key].setTarget(targets[key]!, { velocity: velocity?.[key] })));
       // Once the Group is at Rest, it is `finished` if every key set still has its Target.
       return together(results, () => set.every((key) => springs[key].target === targets[key]));
     },
     coast({ velocity, deceleration, bounds } = {}) {
+      for (const key of keys) checkFinite(velocity?.[key] ?? 0, 'velocity given to coast()', key);
       const results = finish(() =>
         keys.map((key) => springs[key].coast({ velocity: velocity?.[key], deceleration, bounds: bounds?.[key] })),
       );

@@ -40,6 +40,17 @@ npm install @buttery-ui/motion
 
 Promises such as `setTarget()` resolve `{ finished: true }` at Rest, or `{ finished: false }` when interrupted. They never reject. `atRest` reads whether a Spring, or a whole Group, is at Rest now; the `rest` event fires as it comes to Rest.
 
+Invalid input throws a `RangeError` or `TypeError` at the call, in production too, and changes nothing. The message names the option, the value received and what is valid.
+
+| Input | Valid |
+| --- | --- |
+| A value, Target, Jump, Shift or velocity | Any finite number |
+| `duration` (in seconds), `stiffness`, `damping`, `mass`, `restDistance`, `restSpeed` | A finite number above 0 |
+| `bounce` | Between -1 and 1, both excluded |
+| A Preset | `'snappy'`, `'smooth'`, `'bouncy'` or `'gentle'` |
+
+For a change with no motion, call `jump()`: `duration: 0` throws. In the React hooks these errors throw inside React, so a `NaN` target unmounts the tree up to the nearest error boundary.
+
 ## Examples
 
 ### `@buttery-ui/motion`: a spring, drawn
@@ -266,11 +277,11 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
-| `@buttery-ui/motion` (whole entry)                       | 3.75 kB | 3.8 kB |
+| `@buttery-ui/motion` (whole entry)                       | 4.21 kB | 4.3 kB |
 | `@buttery-ui/motion/gestures` (whole entry)              | 2.11 kB | 2.2 kB |
-| `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.68 kB | 2.7 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 3.68 kB | 3.8 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 4.89 kB | 5 kB   |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 3.11 kB | 3.2 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 4.14 kB | 4.2 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 5.36 kB | 5.4 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 

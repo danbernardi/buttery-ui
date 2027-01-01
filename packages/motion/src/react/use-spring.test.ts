@@ -23,6 +23,18 @@ describe('useSpring', () => {
     expect(scheduler.pendingFrames).toBe(0);
   });
 
+  it('throws inside React for a target that is not a finite number, or an invalid setting', () => {
+    const scheduler = createTestScheduler();
+    const nan = 'It must be a finite number.';
+    expect(() => renderHook(() => useSpring(NaN), on(scheduler))).toThrow(`Invalid initial value: NaN. ${nan}`);
+    const { rerender } = renderHook(({ target }) => useSpring(target), { ...on(scheduler), initialProps: { target: 0 } });
+    expect(() => rerender({ target: NaN })).toThrow(`Invalid Target given to setTarget(): NaN. ${nan}`);
+
+    expect(() => renderHook(() => useSpring(0, { duration: 0 }), on(scheduler))).toThrow('Invalid duration: 0.');
+    const changed = renderHook(({ bounce }) => useSpring(0, { duration: 0.3, bounce }), { ...on(scheduler), initialProps: { bounce: 0 } });
+    expect(() => changed.rerender({ bounce: 1 })).toThrow('Invalid bounce: 1.');
+  });
+
   it('Retargets when the target changes, keeping the velocity it had', () => {
     const scheduler = createTestScheduler();
     const { result, rerender } = renderHook(({ target }) => useSpring(target, 'bouncy'), {

@@ -25,6 +25,12 @@ describe('autoSize', () => {
     expect(scheduler.pendingFrames).toBe(0);
   });
 
+  it('throws for an invalid setting or Rest threshold', () => {
+    const el = content(120);
+    expect(() => autoSize(el, { duration: 0 })).toThrow('Invalid duration: 0.');
+    expect(() => autoSize(el, 'smooth', { restDistance: 0 })).toThrow('Invalid restDistance: 0.');
+  });
+
   it('springs to the content’s new height when it resizes, from where it was', async () => {
     const scheduler = createTestScheduler();
     const el = content(120);

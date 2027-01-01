@@ -52,6 +52,14 @@ describe('layout', () => {
     expect(el.style.transform).toBe('');
   });
 
+  it('throws for an invalid setting or Rest threshold, leaving the element alone', () => {
+    const el = box();
+    el.style.transform = 'rotate(5deg)';
+    expect(() => layout(el, { duration: 0.3, bounce: 1 })).toThrow('Invalid bounce: 1.');
+    expect(() => layout(el, 'smooth', { restSpeed: 0 })).toThrow('Invalid restSpeed: 0.');
+    expect(el.style.transform).toBe('rotate(5deg)');
+  });
+
   it('starts from where the element was, however long after it last moved', () => {
     const el = box();
     const { scheduler, l } = setup(el);

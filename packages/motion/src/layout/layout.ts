@@ -164,6 +164,7 @@ const scale = (size: number, delta: number) => (size ? Math.max(0, (size + delta
  * @param element - The element to animate.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or raw physics.
  *   Defaults to `'smooth'`. Change it later with `delta.setSetting`.
+ *   An invalid one throws, as in `spring()`.
  * @param options - The Springs' options: where frames come from, Rest thresholds and Reduced
  *   motion behavior (see {@link GroupOptions}).
  * @returns The Layout animation: `snapshot()` and `play()` to animate a change, its
