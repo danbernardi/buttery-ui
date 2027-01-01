@@ -118,6 +118,19 @@ describe('derive', () => {
     expect(quarter.velocity).toBe(0);
   });
 
+  it('reads a Source of your own again only when an engine source beside it moves', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const own = { value: 10, velocity: 0 };
+    const alone = derive({ own }, ({ own }) => own.value);
+    const sum = derive({ x, own }, ({ x, own }) => x.value + own.value);
+    expect([alone.value, sum.value]).toEqual([10, 10]);
+    own.value = 20;
+    expect([alone.value, sum.value]).toEqual([10, 10]);
+    x.jump(1);
+    expect([alone.value, sum.value]).toEqual([10, 21]);
+  });
+
   it('stops following its sources once disposed', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });

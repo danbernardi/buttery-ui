@@ -121,6 +121,8 @@ export function useGroup<K extends string>(
  * A Derived value that lives as long as the component: the same instance on every render,
  * disposed on unmount. `fn` is read from the latest render each time the value is computed,
  * which happens only in frames where a source moved; it should depend only on its samples.
+ * When only a prop or state that `fn` uses changes, the value stays as it was until a source
+ * moves. Use that prop in {@link useDraw}'s `fn` instead, which runs after every commit.
  *
  * The sources are read on first render: pass the same Springs and Derived values for the
  * component's life (a Spring from {@link useSpring} or {@link useGroup} always is).
@@ -148,6 +150,12 @@ export function useDerive<S extends Sources<S>>(sources: S, fn: (samples: Sample
  * cycle, so motion causes no re-render. It also draws after every commit of the component,
  * so `fn` can use props and state, and a property `fn` no longer returns is removed. It stops
  * on unmount.
+ *
+ * Don't draw a `transform` on an element that has `useLayout`: both write it, so the Layout
+ * animation is overwritten. Give `useLayout` a wrapper element.
+ *
+ * It doesn't run on a server, so server-rendered HTML has none of these styles until hydration.
+ * Set the starting ones in the element's `style` prop.
  *
  * @param ref - The element to write to, as a ref object attached to it.
  * @param sources - The Springs and Derived values to draw from, by name.

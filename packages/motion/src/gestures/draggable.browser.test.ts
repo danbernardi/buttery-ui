@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
-import { createTestScheduler, setReducedMotion, spring, type SpringResult, type TestScheduler } from '../index.js';
+import { createTestScheduler, draw, setReducedMotion, spring, tilt, type SpringResult, type TestScheduler } from '../index.js';
 import { draggable, type DraggableOptions } from './index.js';
 
 const cleanups: (() => void)[] = [];
@@ -66,6 +66,44 @@ async function drag(scheduler: TestScheduler, points: [number, number][], { rele
 }
 
 describe('draggable', () => {
+  it('leaves an Effect on the dragged Spring neutral, and drives one on a Spring that chases it', async () => {
+    const { el, scheduler, x } = setup({ snapPoints: { x: [0, 300] } });
+    const own = tilt(x);
+    const chase = spring(0, 'snappy', { scheduler });
+    x.on('change', ({ value }) => chase.setTarget(value));
+    const lean = tilt(chase);
+    cleanups.push(
+      draw(el, { x, lean }, ({ x, lean }) => ({ transform: `translateX(${x.value}px) rotate(${lean.value}deg)` })),
+    );
+
+    await drag(
+      scheduler,
+      [
+        [150, 150],
+        [170, 150],
+        [190, 150],
+        [210, 150],
+      ],
+      { release: false },
+    );
+    scheduler.frame();
+    expect(own.value).toBe(0);
+    expect(lean.value).toBeGreaterThan(1);
+    // The browser rounds the angle it reads back.
+    expect(el.style.transform).toContain(`translateX(60px) rotate(${lean.value.toFixed(2)}`);
+
+    // Held still, it settles flat under the pointer.
+    scheduler.advance(2000);
+    expect(el.style.transform).toBe('translateX(60px) rotate(0deg)');
+
+    // So it does once it comes to Rest after the Release.
+    await commands.pointerUp();
+    scheduler.advance(3000);
+    expect(chase.value).toBe(x.target);
+    expect(el.style.transform).toBe(`translateX(${x.target}px) rotate(0deg)`);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
   describe('follow', () => {
     it('moves the Springs with the pointer, from where they were', async () => {
       const { scheduler, x, y } = setup({}, { x: 40, y: 10 });

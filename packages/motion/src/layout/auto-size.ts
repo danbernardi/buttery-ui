@@ -86,6 +86,13 @@ const measure = (element: AutoSizeElement, dimension: keyof AutoSizeSprings<'bot
  * that keeps its natural size inside an outer element with `overflow: hidden`, and draw the
  * Springs onto the outer one.
  *
+ * Draw `Math.max(0, height.value)`: a setting with some bounce, such as the default, carries a
+ * collapse past 0 for a moment. CSS ignores a negative size, so the element would stick at the
+ * last size drawn.
+ *
+ * Collapsed content is only clipped: it can still be reached with Tab. Make it `inert` while
+ * collapsed.
+ *
  * An invalid setting or Rest threshold throws, as in `spring()`.
  *
  * Call it only in a browser: it observes the element with a `ResizeObserver`.
@@ -99,8 +106,12 @@ const measure = (element: AutoSizeElement, dimension: keyof AutoSizeSprings<'bot
  *
  * @example
  * const size = autoSize(panel.firstElementChild as HTMLElement, 'snappy');
- * draw(panel, { height: size.height }, ({ height }) => ({ height: `${height.value}px` }));
- * button.onclick = () => (size.expanded ? size.collapse() : size.expand());
+ * draw(panel, { height: size.height }, ({ height }) => ({ height: `${Math.max(0, height.value)}px` }));
+ * button.onclick = () => {
+ *   if (size.expanded) size.collapse();
+ *   else size.expand();
+ *   panel.inert = !size.expanded;
+ * };
  */
 export function autoSize<A extends AutoSizeAxis = 'height'>(
   element: AutoSizeElement,
