@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Spring, SpringOptions, SpringSetting } from '../index.js';
+import { deferErrors } from '../listeners.js';
 import { useMotionContext } from './provider.js';
 
 /** A ref that always holds the value of the last commit (internal). */
@@ -119,7 +120,9 @@ export function useOwnedMotion<T extends Settable>(
   setting: SpringSetting | undefined,
 ): T {
   const owned = useOwned(create, (stopped) => {
-    for (const member of members(stopped)) member.jump(member.value);
+    deferErrors(() => {
+      for (const member of members(stopped)) member.jump(member.value);
+    });
   });
   useSetting(setting, () => owned);
   return owned;

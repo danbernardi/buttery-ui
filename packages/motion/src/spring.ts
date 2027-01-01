@@ -226,6 +226,45 @@ export interface Motion {
   velocity: number;
 }
 
+/** A Jump moved or stopped the Spring (internal, see {@link UntoldEvents}). */
+const jumped: unique symbol = /* @__PURE__ */ Symbol('jumped');
+/** The Spring was Shifted (internal, see {@link UntoldEvents}). */
+const shifted: unique symbol = /* @__PURE__ */ Symbol('shifted');
+/** A `setTarget()` or `coast()` ended within the call (internal, see {@link UntoldEvents}). */
+const ended: unique symbol = /* @__PURE__ */ Symbol('ended');
+
+/**
+ * What the public events don't tell (internal): calls that change where a Spring is or was sent
+ * without starting a move. `usePresence` needs them to tell an arrival from being held. None
+ * fires on the way of an ordinary move, so they cost it nothing. Their listeners must not throw.
+ */
+interface UntoldEvents {
+  /** A Jump that changed something, from `jump()` or an instant move. Fires before `change` and `rest`. */
+  [jumped]: undefined;
+  /** A Shift, by this amount. */
+  [shifted]: number;
+  /**
+   * A `setTarget()` or `coast()` with nowhere to move, or an instant one, once it is at Rest. It
+   * carries the Target it was sent to, or `undefined` for a Coast with no velocity, which was
+   * sent nowhere.
+   */
+  [ended]: number | undefined;
+}
+
+/** Subscribes to what the public events of `x` don't tell (internal). Returns the unsubscribe. */
+export function onUntold(
+  x: Spring,
+  on: { jump: () => void; shift: (delta: number) => void; end: (target: number | undefined) => void },
+): () => void {
+  // Every Spring is a SpringState, whose `on` takes any event.
+  const subscribeTo = x.on as SpringState['on'];
+  const offs = [subscribeTo(jumped, on.jump), subscribeTo(shifted, on.shift), subscribeTo(ended, on.end)];
+  return () => offs.forEach((off) => off());
+}
+
+/** Every event a Spring emits, the internal ones included. */
+type AllEvents = SpringEvents & UntoldEvents;
+
 /** The default rest distance, as a fraction of the distance a move travels. */
 const REST_FRACTION = 0.001;
 /** The smallest default rest distance, in the value's own units. */
@@ -279,14 +318,14 @@ class SpringState implements Spring, Watchable, Job {
   // Resolves the promise of the Target being moved to, if any.
   private pending: ((result: SpringResult) => void) | undefined = undefined;
   // The event listeners, created on first subscription.
-  private listenerSets: ListenerSets<SpringEvents> | undefined = undefined;
+  private listenerSets: ListenerSets<AllEvents> | undefined = undefined;
   // The public methods, each bound on first use (see the getters).
   private boundSetTarget: Spring['setTarget'] | undefined = undefined;
   private boundCoast: Spring['coast'] | undefined = undefined;
   private boundJump: Spring['jump'] | undefined = undefined;
   private boundSetSetting: Spring['setSetting'] | undefined = undefined;
   private boundShift: Spring['shift'] | undefined = undefined;
-  private boundOn: Spring['on'] | undefined = undefined;
+  private boundOn: (<E extends keyof AllEvents>(event: E, listener: (payload: AllEvents[E]) => void) => () => void) | undefined = undefined;
 
   constructor(
     initial: number,
@@ -339,11 +378,8 @@ class SpringState implements Spring, Watchable, Job {
   /** {@link Spring.setTarget}. */
   private doSetTarget(next: number, { velocity }: SetTargetOptions = {}): Promise<SpringResult> {
     checkFinite(next, 'Target given to setTarget()');
-    checkFinite(velocity ?? 0, 'velocity given to setTarget()');
-    if (this.reduced('instant')) {
-      this.doJump(next);
-      return Promise.resolve({ finished: true });
-    }
+    if (velocity !== undefined) checkFinite(velocity, 'velocity given to setTarget()');
+    if (this.reduced('instant')) return this.doInstantly(next, next);
     const previousTarget = this.restAt;
     this.restart(next, velocity);
     this.capVelocity();
@@ -366,10 +402,7 @@ class SpringState implements Spring, Watchable, Job {
     const to = x + v / r;
     // Where it comes to Rest: at the bound it would cross, or at its Projection.
     const end = clamp(to, bounds);
-    if (this.reduced('instant')) {
-      this.doJump(end);
-      return Promise.resolve({ finished: true });
-    }
+    if (this.reduced('instant')) return this.doInstantly(end, v === 0 ? undefined : end);
     const previousTarget = this.restAt;
     this.restart(to, v);
     this.rate = r;
@@ -383,6 +416,19 @@ class SpringState implements Spring, Watchable, Job {
   /** {@link Spring.jump}. */
   private doJump(value: number) {
     checkFinite(value, 'value given to jump()');
+    rethrow(this.place(value));
+  }
+
+  /** A move with no motion, to `value`: a Jump there, for a Spring sent to `target` (see {@link UntoldEvents}). */
+  private doInstantly(value: number, target: number | undefined): Promise<SpringResult> {
+    const failure = this.place(value);
+    this.emit(ended, target);
+    rethrow(failure);
+    return Promise.resolve({ finished: true });
+  }
+
+  /** Jumps to `value`, and returns the first failure of its listeners, as `emit` does. */
+  private place(value: number) {
     const wasMoving = this.moving;
     const changed = wasMoving || value !== this.goal;
     this.restAt = this.goal = value;
@@ -391,10 +437,11 @@ class SpringState implements Spring, Watchable, Job {
     this.moving = false;
     this.unsample();
     this.takePending()?.({ finished: false });
+    if (changed) this.emit(jumped, undefined);
     // Both fire, whatever their listeners throw; then the caller gets the first error.
     const failure = changed ? this.placed(value) : undefined;
     const restFailure = wasMoving ? this.emit('rest', undefined) : undefined;
-    rethrow(failure ?? restFailure);
+    return failure ?? restFailure;
   }
 
   /** {@link Spring.setSetting}. */
@@ -413,6 +460,7 @@ class SpringState implements Spring, Watchable, Job {
     this.goal += delta;
     this.restAt += delta;
     this.unsample();
+    this.emit(shifted, delta);
     // A moving Spring reports its new position on the next frame, as usual.
     if (!this.moving && delta !== 0) rethrow(this.placed(this.goal));
   }
@@ -433,10 +481,15 @@ class SpringState implements Spring, Watchable, Job {
       // Taken before any listener runs, so a listener's new Target gets a promise of its own.
       arrived = this.takePending();
     }
-    // At Rest, the sample is exactly the Target with zero velocity.
-    // A listener's error waits for the end of the frame, so this step and the frame complete.
-    this.loop.fail(this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 }));
-    if (!this.moving) this.loop.fail(this.emit('rest', undefined));
+    // Tells draw(), onFrame() and derive(), which don't listen for `change`.
+    moved(this, this.loop);
+    // Most Springs are only drawn: with no listener, no payload is made.
+    if (this.listenerSets) {
+      // At Rest, the sample is exactly the Target with zero velocity.
+      // A listener's error waits for the end of the frame, so this step and the frame complete.
+      this.loop.fail(this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 }));
+      if (!this.moving) this.loop.fail(this.emit('rest', undefined));
+    }
     arrived?.({ finished: true });
     return this.moving;
   }
@@ -508,13 +561,15 @@ class SpringState implements Spring, Watchable, Job {
     // Pending before any listener runs, so a listener's own Retarget interrupts it.
     this.pending = resolve;
     if (this.moving) {
-      rethrow(this.emit('retarget', { previousTarget, target: this.restAt }));
+      if (this.listenerSets) rethrow(this.emit('retarget', { previousTarget, target: this.restAt }));
     } else if (this.d0 !== 0 || this.v0 !== 0) {
       this.moving = true;
       this.loop.start(this);
       rethrow(this.emit('start', undefined));
     } else {
       this.pending = undefined;
+      // Only a Coast has a rate, and with nowhere to move it had no velocity.
+      this.emit(ended, this.rate ? undefined : this.restAt);
       resolve({ finished: true });
     }
     return result;
@@ -575,13 +630,12 @@ class SpringState implements Spring, Watchable, Job {
    */
   private placed(value: number) {
     this.loop.time();
+    moved(this, this.loop);
     return this.emit('change', { value, velocity: 0 });
   }
 
   /** Calls the listeners of `event`, all of them, and returns the first failure, if any. */
-  private emit<E extends keyof SpringEvents>(event: E, payload: SpringEvents[E]): Failure | undefined {
-    // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
-    if (event === 'change') moved(this, this.loop);
+  private emit<E extends keyof AllEvents>(event: E, payload: AllEvents[E]): Failure | undefined {
     return this.listenerSets && emitTo(this.listenerSets, event, payload);
   }
 }

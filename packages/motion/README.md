@@ -27,7 +27,7 @@ npm install @buttery-ui/motion
 ## Concepts
 
 - **Spring**: a value that moves toward its **Target** with damped spring physics, or **Coasts** on its velocity until it stops. It comes to **Rest** when it is close enough to stopped, in both position and speed.
-- **Retarget**: giving a moving Spring a new Target. It carries on from its current position and velocity, with no jump and no restart. Every **Interruption** works this way: a Retarget, a Coast, a **Jump** (straight to a value with zero velocity) or a **Catch** (a press that stops it under the pointer).
+- **Retarget**: giving a moving Spring a new Target. It carries on from its current position and velocity, with no jump and no restart. In Reduced motion, velocity toward the new Target may drop, so that it never overshoots. Every **Interruption** works this way: a Retarget, a Coast, a **Jump** (straight to a value with zero velocity) or a **Catch** (a press that stops it under the pointer).
 - **Shift**: moving a Spring's position and Target by the same amount while keeping its velocity, so a change of reference frame, such as a layout change, causes no visible jump.
 - **Velocity handoff**: starting a Spring with velocity measured elsewhere, usually from a pointer **Release**, so motion continues instead of starting from a standstill.
 - **Preset**: a named setting described by how it feels: `'snappy'`, `'smooth'` (the default), `'bouncy'` and `'gentle'`. A setting can also be `{ duration, bounce }` or raw `{ stiffness, damping, mass }`.
@@ -115,7 +115,7 @@ new ResizeObserver(() => {
 }).observe(area);
 ```
 
-For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. A mouse or pen let go where the element can't see it ends the gesture as a cancel, and only the click that ends a real drag is kept from the content. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
+For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. A mouse or pen button lifted where the element can't see it ends the gesture as a cancel, and only the click that ends a real drag is kept from the content: one from the keyboard always reaches it. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
 
 #### Effects during a drag
 
@@ -267,7 +267,8 @@ When an exit ends:
 - An exit Retargeted midway ends at its new Target.
 - A Catch holds the element on screen, and so does a drag: being stopped on the way is not arriving. This works with `draggable()`, and with `gesture()` and `jump()`.
 - `open` stays the source of truth. A Release that settles the element open while `open` is `false` unmounts it on arrival, so set `open` from `settle`.
-- An element let go mid-exit with nowhere to go (no Snap points and no velocity) stays mounted where it was left, until you move it or open it.
+- A Jump to the Target is no arrival either. To cut an exit short, call `setTarget()` there after the Jump.
+- An element released mid-exit with nowhere to go (no Snap points and no velocity) stays mounted where it was left, until you move it or open it.
 - An exit with nowhere to move, or an instant one in Reduced motion, unmounts at the frame after `open` turns `false`. Springs may start moving in any effect of that commit.
 
 A sheet that can be caught and dragged, while it closes too:
@@ -287,7 +288,7 @@ function DragSheet({ open, setOpen }: { open: boolean; setOpen: (open: boolean) 
   useEffect(() => {
     if (!present) return;
     const drag = draggable(ref.current!, { y, snapPoints: { y: [0, HEIGHT] } });
-    // `target` is the Snap point it was let go toward.
+    // `target` is the Snap point it was released toward.
     drag.on('settle', () => setOpen(y.target === 0));
     return drag.dispose;
   }, [present, y, setOpen]);
@@ -376,11 +377,11 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 
 | Import                                                   | Size    | Budget |
 | -------------------------------------------------------- | ------- | ------ |
-| `@buttery-ui/motion` (whole entry)                       | 4.37 kB | 4.4 kB |
-| `@buttery-ui/motion/gestures` (whole entry)              | 2.13 kB | 2.2 kB |
-| `import { autoSize } from '@buttery-ui/motion/layout'`   | 3.14 kB | 3.2 kB |
-| `import { layout } from '@buttery-ui/motion/layout'`     | 4.18 kB | 4.2 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 5.64 kB | 5.7 kB |
+| `@buttery-ui/motion` (whole entry)                       | 4.45 kB | 4.5 kB |
+| `@buttery-ui/motion/gestures` (whole entry)              | 2.14 kB | 2.2 kB |
+| `import { autoSize } from '@buttery-ui/motion/layout'`   | 3.27 kB | 3.3 kB |
+| `import { layout } from '@buttery-ui/motion/layout'`     | 4.28 kB | 4.3 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 5.83 kB | 5.9 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 

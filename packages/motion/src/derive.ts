@@ -22,7 +22,8 @@ export interface Derived extends Source {
    * Stops following the sources and releases every subscription: the value and velocity stay as
    * they are now, even when Reduced motion turns on or off, `fn` is not called again, and
    * nothing drawn from it is redrawn. Needed only when the sources outlive it. Calling it
-   * again does nothing.
+   * again does nothing. If `fn` throws in that last computation, so does this call, once it is
+   * disposed: it keeps the last value `fn` returned.
    */
   dispose(): void;
 }
@@ -34,7 +35,8 @@ export interface Derived extends Source {
  * exceptions: it runs again when Reduced motion turns on or off, so an `fn` that checks
  * {@link isReducedMotion} is current at once, and it runs without being read when every source is
  * at Rest (when made, and when they come to Rest or Jump), so the velocity of the next move is
- * measured from there. `fn` should be pure: it only turns numbers into a number.
+ * measured from there. `fn` should be pure: it only turns numbers into a number. If it throws,
+ * every read throws until it succeeds.
  *
  * Only Springs and Derived values report that they moved, and so cause a recompute and a redraw.
  * A Source of your own is accepted, but it can't report a move: count on it being read again only
@@ -82,6 +84,9 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
     // Also recomputed when Reduced motion turned on or off, so an `fn` that checks it (as every
     // Effect does) is current the moment it changes, even while its sources are still.
     if (!stale && reduced === isReducedMotion()) return;
+    // `fn` comes first: if it throws, nothing below has changed, so the next read tries again.
+    const samples = sample(sources);
+    const next = fn(samples);
     stale = false;
     rested = allAtRest(sources);
     reduced = isReducedMotion();
@@ -92,10 +97,9 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
       previousAt = computedAt === undefined || movedFrom! > computedAt ? movedFrom : computedAt;
       computedAt = time;
     }
-    const samples = sample(sources);
     let still = true;
     for (const key in samples) if (samples[key].velocity !== 0) still = false;
-    value = fn(samples);
+    value = next;
     if (still) {
       // The next move is measured from here, which leaves out a Jump that led here.
       previousValue = value;
@@ -114,7 +118,6 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
       read();
     } catch {
       // Nobody asked for the value yet: whoever reads it gets the error.
-      stale = true;
     }
   };
 
@@ -142,10 +145,13 @@ export function derive<S extends Sources<S>>(sources: S, fn: (samples: Samples<S
       return velocity;
     },
     dispose() {
-      // Computed once more, so it keeps the value it had when it stopped.
-      read();
-      disposed = true;
-      unwatch();
+      try {
+        // Computed once more, so it keeps the value it had when it stopped.
+        read();
+      } finally {
+        disposed = true;
+        unwatch();
+      }
     },
   };
   return self;

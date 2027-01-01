@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
+import { uncaught } from '../../test/browser-helpers.js';
 import { createTestScheduler, draw } from '../index.js';
 import { autoSize } from './index.js';
 
@@ -190,6 +191,32 @@ describe('autoSize', () => {
       scheduler.advance(2000);
       expect([size.width.value, size.height.value]).toEqual([150, 100]);
     });
+  });
+
+  it('moves both sizes even if a listener of one throws', async () => {
+    const scheduler = createTestScheduler();
+    const el = content(100, 150);
+    el.style.display = 'inline-block';
+    const size = autoSize(el, 'smooth', { axis: 'both', scheduler });
+    cleanups.push(size.dispose);
+    const broken = () => {
+      throw new Error('broken');
+    };
+    const offs = [size.height.on('start', broken), size.height.on('retarget', broken)];
+    expect(() => size.collapse()).toThrow('broken');
+    expect([size.height.target, size.width.target]).toEqual([0, 0]);
+    expect(() => size.expand()).toThrow('broken');
+    expect([size.height.target, size.width.target]).toEqual([100, 150]);
+    await layoutSettled();
+
+    const errors = uncaught(cleanups);
+    el.style.cssText += ';height:300px;width:250px';
+    await expect.poll(() => size.height.target).toBe(300);
+    expect(size.width.target).toBe(250);
+    expect(errors).toEqual(['broken']);
+    offs.forEach((off) => off());
+    scheduler.advance(3000);
+    expect([size.height.value, size.width.value]).toEqual([300, 250]);
   });
 
   it('moves with the given setting', async () => {

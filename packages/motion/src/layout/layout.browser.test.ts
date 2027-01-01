@@ -60,6 +60,40 @@ describe('layout', () => {
     expect(el.style.transform).toBe('rotate(5deg)');
   });
 
+  it('moves every Spring of the Layout delta, and draws it, even if a listener of one throws', () => {
+    const el = box();
+    const { scheduler, l } = setup(el);
+    const off = l.delta.springs.x.on('change', () => {
+      throw new Error('broken');
+    });
+    l.snapshot();
+    el.style.left = '300px';
+    el.style.top = '200px';
+    expect(() => l.play()).toThrow('broken');
+    expect(seen(el)).toEqual({ left: 100, top: 100, width: 100, height: 50 });
+    off();
+    scheduler.advance(3000);
+    expect(seen(el)).toEqual({ left: 300, top: 200, width: 100, height: 50 });
+  });
+
+  it('stops and gives the element its own transform back even if a listener throws on dispose', () => {
+    const el = box();
+    const { l } = setup(el);
+    l.snapshot();
+    el.style.left = '300px';
+    el.style.top = '200px';
+    void l.play();
+    l.delta.springs.x.on('rest', () => {
+      throw new Error('broken');
+    });
+    expect(() => l.dispose()).toThrow('broken');
+    expect(l.delta.value).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    expect(el.style.transform).toBe('');
+    // Nothing draws it any more.
+    l.delta.springs.y.jump(50);
+    expect(el.style.transform).toBe('');
+  });
+
   it('starts from where the element was, however long after it last moved', () => {
     const el = box();
     const { scheduler, l } = setup(el);
