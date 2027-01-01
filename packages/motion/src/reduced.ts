@@ -21,7 +21,8 @@ export type ReducedMotionSetting = boolean | 'system' | MotionPreference;
  * What a Spring does in Reduced motion, chosen per Spring with its `reducedMotion` option:
  *
  * - `'snappy'` (the default): moves with the `snappy` Preset instead of its own setting, so it
- *   settles quickly with no overshoot.
+ *   settles quickly with no overshoot. Velocity toward the Target is capped at the most that
+ *   doesn't overshoot, so it may drop when a move starts or is interrupted.
  * - `'instant'`: Jumps straight to each new Target, with no motion.
  * - `'keep'`: moves as usual, for motion that is itself the content (such as a preview of a
  *   spring setting).
