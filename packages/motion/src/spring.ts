@@ -378,7 +378,7 @@ class SpringState implements Spring, Watchable, Job {
   /** {@link Spring.setTarget}. */
   private doSetTarget(next: number, { velocity }: SetTargetOptions = {}): Promise<SpringResult> {
     checkFinite(next, 'Target given to setTarget()');
-    checkFinite(velocity ?? 0, 'velocity given to setTarget()');
+    if (velocity !== undefined) checkFinite(velocity, 'velocity given to setTarget()');
     if (this.reduced('instant')) return this.doInstantly(next, next);
     const previousTarget = this.restAt;
     this.restart(next, velocity);
@@ -481,10 +481,15 @@ class SpringState implements Spring, Watchable, Job {
       // Taken before any listener runs, so a listener's new Target gets a promise of its own.
       arrived = this.takePending();
     }
-    // At Rest, the sample is exactly the Target with zero velocity.
-    // A listener's error waits for the end of the frame, so this step and the frame complete.
-    this.loop.fail(this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 }));
-    if (!this.moving) this.loop.fail(this.emit('rest', undefined));
+    // Tells draw(), onFrame() and derive(), which don't listen for `change`.
+    moved(this, this.loop);
+    // Most Springs are only drawn: with no listener, no payload is made.
+    if (this.listenerSets) {
+      // At Rest, the sample is exactly the Target with zero velocity.
+      // A listener's error waits for the end of the frame, so this step and the frame complete.
+      this.loop.fail(this.emit('change', this.moving ? { value, velocity } : { value: this.goal, velocity: 0 }));
+      if (!this.moving) this.loop.fail(this.emit('rest', undefined));
+    }
     arrived?.({ finished: true });
     return this.moving;
   }
@@ -556,7 +561,7 @@ class SpringState implements Spring, Watchable, Job {
     // Pending before any listener runs, so a listener's own Retarget interrupts it.
     this.pending = resolve;
     if (this.moving) {
-      rethrow(this.emit('retarget', { previousTarget, target: this.restAt }));
+      if (this.listenerSets) rethrow(this.emit('retarget', { previousTarget, target: this.restAt }));
     } else if (this.d0 !== 0 || this.v0 !== 0) {
       this.moving = true;
       this.loop.start(this);
@@ -625,13 +630,12 @@ class SpringState implements Spring, Watchable, Job {
    */
   private placed(value: number) {
     this.loop.time();
+    moved(this, this.loop);
     return this.emit('change', { value, velocity: 0 });
   }
 
   /** Calls the listeners of `event`, all of them, and returns the first failure, if any. */
   private emit<E extends keyof AllEvents>(event: E, payload: AllEvents[E]): Failure | undefined {
-    // Every change also tells draw() and onFrame() (internally, with the loop to draw on).
-    if (event === 'change') moved(this, this.loop);
     return this.listenerSets && emitTo(this.listenerSets, event, payload);
   }
 }
