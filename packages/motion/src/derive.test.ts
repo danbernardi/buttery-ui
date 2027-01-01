@@ -1,9 +1,21 @@
 // @vitest-environment jsdom
 /// <reference lib="dom" />
-import { describe, expect, it } from 'vitest';
-import { createTestScheduler, derive, draw, spring, type PhysicsSetting } from './index.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createTestScheduler,
+  derive,
+  draw,
+  isReducedMotion,
+  setReducedMotion,
+  spring,
+  stretch,
+  tilt,
+  type PhysicsSetting,
+} from './index.js';
 
 const setting: PhysicsSetting = { stiffness: 300, damping: 20 };
+
+afterEach(() => setReducedMotion('system'));
 
 describe('derive', () => {
   it('receives the value and velocity of each source', () => {
@@ -125,5 +137,193 @@ describe('derive', () => {
     expect(runs).toBe(0);
     expect(double.value).toBe(0);
     expect(el.style.getPropertyValue('--double')).toBe('0');
+  });
+});
+
+describe('a disposed Derived value', () => {
+  it('keeps its value and velocity when Reduced motion changes, without calling fn again', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    let runs = 0;
+    const double = derive({ x }, ({ x }) => {
+      runs++;
+      return isReducedMotion() ? -1 : x.value * 2;
+    });
+    const quadruple = derive({ double }, ({ double }) => double.value * 2);
+    x.setTarget(100);
+    scheduler.frame();
+    expect(double.value).toBeGreaterThan(0);
+    scheduler.frame();
+    quadruple.dispose();
+    double.dispose();
+    const kept = [double.value, double.velocity, quadruple.value, quadruple.velocity];
+    expect(double.velocity).toBeGreaterThan(0);
+    runs = 0;
+
+    for (const reduced of [true, false]) {
+      setReducedMotion(reduced);
+      scheduler.frame();
+      expect([double.value, double.velocity, quadruple.value, quadruple.velocity]).toEqual(kept);
+      double.dispose();
+      expect(double.value).toBe(kept[0]);
+    }
+    expect(runs).toBe(0);
+  });
+
+  it('keeps an Effect as it was when Reduced motion changes', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const lean = tilt(x);
+    const s = stretch(x);
+    x.setTarget(1000);
+    scheduler.advance(50);
+    lean.dispose();
+    s.dispose();
+    const kept = [lean.value, s.along.value, s.across.value];
+    expect(kept[0]).toBeGreaterThan(1);
+    expect(kept[1]).toBeGreaterThan(1.01);
+
+    setReducedMotion(true);
+    expect([lean.value, s.along.value, s.across.value]).toEqual(kept);
+  });
+});
+
+describe("a Derived value's velocity after a Rest", () => {
+  const FRAME = 1000 / 60;
+  /** How fast a value went from `from` to `to` in `ms`, in units per second. */
+  const average = (from: number, to: number, ms = FRAME) => ((to - from) / ms) * 1000;
+
+  it('is the average over the first frame of the move, however long the Rest was', () => {
+    for (const rest of [100, 5000, 600_000]) {
+      const scheduler = createTestScheduler();
+      const x = spring(0, setting, { scheduler });
+      const same = derive({ x }, ({ x }) => x.value);
+      const half = derive({ same }, ({ same }) => same.value / 2);
+      draw(document.createElement('div'), { half }, ({ half }) => ({ '--half': half.value }));
+      x.setTarget(100);
+      scheduler.advance(5000);
+      expect(x.atRest).toBe(true);
+      scheduler.advance(rest);
+
+      x.setTarget(1000);
+      expect([same.velocity, half.velocity]).toEqual([0, 0]);
+      scheduler.frame();
+      expect(x.value).toBeGreaterThan(110);
+      expect(same.velocity).toBeCloseTo(average(100, x.value), 3);
+      expect(half.velocity).toBeCloseTo(average(50, x.value / 2), 3);
+    }
+  });
+
+  it('is right on the first move of all, and when nothing read it since before the Rest', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const same = derive({ x }, ({ x }) => x.value);
+    const half = derive({ same }, ({ same }) => same.value / 2);
+    scheduler.advance(5000);
+    x.setTarget(100);
+    scheduler.frame();
+    expect(same.velocity).toBeCloseTo(average(0, x.value), 3);
+    expect(half.velocity).toBeCloseTo(average(0, x.value / 2), 3);
+
+    scheduler.advance(10_000);
+    x.setTarget(1000);
+    scheduler.frame();
+    expect(same.velocity).toBeCloseTo(average(100, x.value), 3);
+    expect(half.velocity).toBeCloseTo(average(50, x.value / 2), 3);
+  });
+
+  it('counts only the time since the move started, when it starts between two frames', () => {
+    let now = 0;
+    let next: ((time: number) => void) | undefined;
+    const scheduler = { now: () => now, requestFrame: (callback: (time: number) => void) => void (next = callback) };
+    const x = spring(0, setting, { scheduler });
+    const same = derive({ x }, ({ x }) => x.value);
+    now = 9000;
+    x.setTarget(100);
+    // The first frame is stamped before the move started: nothing has moved yet.
+    next!(8995);
+    expect(same.velocity).toBe(0);
+    next!(9010);
+    expect(same.velocity).toBeCloseTo(average(0, x.value, 10), 3);
+    expect(x.value).toBeGreaterThan(0);
+  });
+
+  it('leaves out a Jump made just before the move', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(500, setting, { scheduler });
+    const y = spring(500, setting, { scheduler });
+    const sum = derive({ x, y }, ({ x, y }) => x.value + y.value);
+    scheduler.advance(5000);
+    x.jump(0);
+    y.jump(0);
+    x.setTarget(100);
+    scheduler.frame();
+    expect(sum.velocity).toBeCloseTo(average(0, x.value), 3);
+  });
+
+  it('is right when another Spring kept the frames running, and a source Jumps as the move starts', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const y = spring(0, setting, { scheduler });
+    const other = spring(0, { stiffness: 1, damping: 0.1 }, { scheduler });
+    const sum = derive({ x, y }, ({ x, y }) => x.value + y.value);
+    other.setTarget(100);
+    scheduler.advance(5000);
+    x.setTarget(100);
+    y.jump(1);
+    scheduler.frame();
+    expect(sum.velocity).toBeCloseTo(average(0, x.value + 1), 3);
+  });
+
+  it('sees a velocity given to a source at once, before the first frame of its move', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const speed = derive({ x }, ({ x }) => x.velocity);
+    draw(document.createElement('div'), { speed }, ({ speed }) => ({ '--speed': speed.value }));
+    x.jump(1);
+    scheduler.advance(5000);
+    x.setTarget(100, { velocity: 600 });
+    expect([speed.value, speed.velocity]).toEqual([600, 0]);
+    scheduler.frame();
+    expect(speed.velocity).toBeCloseTo(average(600, x.velocity), 3);
+  });
+
+  it('is measured between the last two reads while the sources keep moving', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const same = derive({ x }, ({ x }) => x.value);
+    x.setTarget(1000);
+    scheduler.frame();
+    const from = same.value;
+    for (let frame = 0; frame < 4; frame++) scheduler.frame();
+    expect(same.velocity).toBeCloseTo(average(from, x.value, 4 * FRAME), 3);
+  });
+
+  it('follows a Source of your own, which reports no moves', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(0, setting, { scheduler });
+    const mine = { value: 0, velocity: 60 };
+    const sum = derive({ x, mine }, ({ x, mine }) => x.value + mine.value);
+    expect([sum.value, sum.velocity]).toEqual([0, 0]);
+    x.setTarget(100);
+    mine.value = 1;
+    scheduler.frame();
+    expect(sum.velocity).toBeCloseTo(average(0, x.value + 1), 3);
+  });
+});
+
+describe('a Derived value whose fn throws', () => {
+  it('throws to whoever reads it, not to whoever moves its source', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(-1, setting, { scheduler });
+    const root = derive({ x }, ({ x }) => {
+      if (x.value < 0) throw new Error('negative');
+      return Math.sqrt(x.value);
+    });
+    expect(() => root.value).toThrow('negative');
+    expect(() => x.jump(-4)).not.toThrow();
+    expect(() => root.value).toThrow('negative');
+    x.jump(4);
+    expect(root.value).toBe(2);
   });
 });
