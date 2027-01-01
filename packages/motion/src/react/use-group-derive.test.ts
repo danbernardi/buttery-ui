@@ -177,6 +177,19 @@ describe('useDerive', () => {
     expect(derived.value).toBe(20);
   });
 
+  it('keeps its value when only a prop used by fn changes, until a source moves', () => {
+    const scheduler = createTestScheduler();
+    const x = spring(10, 'smooth', { scheduler });
+    const { result, rerender } = renderHook(({ scale }) => useDerive({ x }, ({ x }) => x.value * scale), {
+      initialProps: { scale: 1 },
+    });
+    expect(result.current.value).toBe(10);
+    rerender({ scale: 2 });
+    expect(result.current.value).toBe(10);
+    x.jump(20);
+    expect(result.current.value).toBe(40);
+  });
+
   it('is disposed on unmount: it no longer follows sources that outlive it', async () => {
     const scheduler = createTestScheduler();
     const x = spring(0, 'smooth', { scheduler });

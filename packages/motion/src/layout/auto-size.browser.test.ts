@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestScheduler } from '../index.js';
+import { createTestScheduler, draw } from '../index.js';
 import { autoSize } from './index.js';
 
 const cleanups: (() => void)[] = [];
@@ -114,6 +114,26 @@ describe('autoSize', () => {
       scheduler.advance(2000);
       expect(size.height.value).toBe(120);
       await expect(expanded).resolves.toEqual({ finished: true });
+    });
+
+    it('never draws below 0 or sticks in a bouncy collapse, drawn with Math.max(0, height)', () => {
+      const scheduler = createTestScheduler();
+      const panel = content(200);
+      const size = autoSize(content(200), 'bouncy', { scheduler });
+      cleanups.push(size.dispose);
+      cleanups.push(
+        draw(panel, { height: size.height }, ({ height }) => ({ height: `${Math.max(0, height.value)}px` })),
+      );
+      void size.collapse();
+      let lowest = 0;
+      while (scheduler.pendingFrames > 0) {
+        scheduler.frame();
+        lowest = Math.min(lowest, size.height.value);
+        // What the browser lays out is what was drawn: no write was ignored.
+        expect(panel.getBoundingClientRect().height).toBeCloseTo(Math.max(0, size.height.value), 1);
+      }
+      expect(lowest).toBeLessThan(-10);
+      expect(panel.style.height).toBe('0px');
     });
 
     it('can start collapsed, at Rest at zero', () => {

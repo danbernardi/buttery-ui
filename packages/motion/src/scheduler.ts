@@ -118,6 +118,10 @@ export interface TimeControl {
   /**
    * Freezes engine time: every Spring holds its position and velocity, and no frames are
    * requested. Targets set while paused take effect on {@link TimeControl.resume}.
+   *
+   * What moves a Spring while paused isn't drawn either, Jumps and drags included: its value
+   * changes at once, and it is drawn on {@link TimeControl.resume} or {@link TimeControl.step}.
+   * `step(0)` draws it without advancing time.
    */
   pause(): void;
   /** Lets engine time run again from where it was paused; the time spent paused is skipped. */

@@ -4,6 +4,9 @@ import type { Motion } from './spring.js';
 /**
  * Anything with a value and a velocity that the engine can follow: a Spring, or
  * a Derived value. `draw` and `onFrame` read their sources through this.
+ *
+ * Only Springs and Derived values report that they moved. An object of your own with this shape
+ * never causes a redraw: it is read only when a Spring or Derived value beside it moves.
  */
 export interface Source {
   /** The current value, as of the current frame. */

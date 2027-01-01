@@ -8,7 +8,7 @@ Every motion is a **Spring**, a number whose position and velocity are known at 
 - No import side effects, and no browser globals touched at import: safe in server rendering
 - Four entry points, each within a size budget checked in CI. React is an optional peer dependency, used only by `@buttery-ui/motion/react`
 
-> **0.x:** the API may still change between minor versions. Each change is listed in the [changelog](./CHANGELOG.md).
+> **0.x:** the API may still change between minor versions. Each change is listed in the [changelog](https://github.com/danbernardi/buttery-ui/blob/main/packages/motion/CHANGELOG.md).
 
 ## Install
 
@@ -32,11 +32,11 @@ npm install @buttery-ui/motion
 - **Velocity handoff**: starting a Spring with velocity measured elsewhere, usually from a pointer **Release**, so motion continues instead of starting from a standstill.
 - **Preset**: a named setting described by how it feels: `'snappy'`, `'smooth'` (the default), `'bouncy'` and `'gentle'`. A setting can also be `{ duration, bounce }` or raw `{ stiffness, damping, mass }`.
 - **Group**: several Springs that share one setting, are set together, and are at Rest only once all of them are.
-- **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity.
+- **Derived value**: a value computed from the position and velocity of Springs or other Derived values. An **Effect**, such as `stretch()` or `tilt()`, is a ready-made Derived value driven by velocity. It is neutral while its Spring is dragged: see [Effects during a drag](#effects-during-a-drag).
 - **Projection**: where a Coast with a given velocity comes to Rest. A Release uses it to choose a **Snap point**. A **Flick**, a Release faster than the flick velocity, always advances at least one Snap point.
 - **Layout animation**: turning a change in an element's **Layout box** (its position and size within its scroll containers) into spring motion. Its **Layout delta** is how far the element is drawn from its Layout box, which springs to zero. Scrolling is not a layout change, so it plays no motion.
 - **Reduced motion**: following the OS setting by default (a change in the OS is followed at once, mid-animation too), Springs settle with no overshoot, however fast they are thrown, and velocity-driven Effects switch off.
-- **Time scale**: how fast engine time passes, used to slow down, pause or step through motion.
+- **Time scale**: how fast engine time passes, used to slow down, pause or step through motion (`timeControl()`). While time is paused nothing that moves is drawn, Jumps and drags included, until `resume()` or `step()`.
 
 Promises such as `setTarget()` resolve `{ finished: true }` at Rest, or `{ finished: false }` when interrupted. They never reject. `atRest` reads whether a Spring, or a whole Group, is at Rest now; the `rest` event fires as it comes to Rest.
 
@@ -75,6 +75,8 @@ button.onclick = async () => {
 
 `draw()` writes at most once per frame, and only the properties that changed. Call `stop()` to release everything. For canvas, SVG attributes or anything else, use `onFrame()`.
 
+`derive()`, `draw()` and `onFrame()` accept any `Source`, an object with a `value` and a `velocity`. But only Springs and Derived values trigger a redraw: a Source of your own is read only when one of those beside it moves. To have a number of your own followed, put it in a Spring and `jump()` it.
+
 #### When a callback throws
 
 A callback that throws affects only itself. In a frame, every Spring, listener and draw still runs, then the first error is thrown from the frame, so it reaches the console and your error reporting. Later errors in the same frame aren't reported until you fix the first. A `draw()` or `onFrame()` callback that threw isn't retried: it runs again when one of its sources next moves.
@@ -91,6 +93,9 @@ import { draggable } from '@buttery-ui/motion/gestures';
 // or the next one along for a Flick. Press it mid-flight to Catch it.
 const pos = group({ x: 0, y: 0 }, 'bouncy');
 draw(win, pos.springs, ({ x, y }) => ({ transform: `translate(${x.value}px, ${y.value}px)` }));
+// Without this, the browser takes a touch drag over to scroll the page, which cancels it.
+// To drag along x only use 'pan-y', along y only 'pan-x': the other way still scrolls.
+win.style.touchAction = 'none';
 const drag = draggable(win, { ...pos.springs, snapPoints: { x: [0, 600], y: [0, 400] } });
 // Later: drag.dispose();
 ```
@@ -112,6 +117,27 @@ new ResizeObserver(() => {
 
 For your own drag logic, `gesture()` reports press, Catch, drag, Release and cancel, with velocity. A mouse or pen let go where the element can't see it ends the gesture as a cancel, and only the click that ends a real drag is kept from the content. `selectSnapPoint()`, `rubberBand()` and `projection()` are the same math `draggable()` uses.
 
+#### Effects during a drag
+
+A drag is a series of Jumps, and a Jump has zero velocity. So `tilt()` and `stretch()` stay neutral while the Spring that drives them is dragged. Drive the Effect with a second Spring that chases the dragged one:
+
+```ts
+import { draw, spring, tilt } from '@buttery-ui/motion';
+import { draggable } from '@buttery-ui/motion/gestures';
+
+const x = spring(0); // the card's position, exactly under the pointer
+const chase = spring(0, 'snappy'); // follows x a little behind, so it has a velocity
+x.on('change', ({ value }) => chase.setTarget(value));
+const lean = tilt(chase);
+draw(card, { x, lean }, ({ x, lean }) => ({
+  transform: `translateX(${x.value}px) rotate(${lean.value}deg)`,
+}));
+card.style.touchAction = 'pan-y';
+draggable(card, { x });
+```
+
+The card leans while it is dragged, and settles flat when it is held still or comes to Rest.
+
 ### `@buttery-ui/motion/layout`: follow measured layout
 
 ```ts
@@ -120,8 +146,14 @@ import { autoSize, layout } from '@buttery-ui/motion/layout';
 
 // A panel that springs open to its content's height, and back to 0.
 const size = autoSize(panel.firstElementChild as HTMLElement, 'snappy');
-draw(panel, { height: size.height }, ({ height }) => ({ height: `${height.value}px` }));
-toggle.onclick = () => (size.expanded ? size.collapse() : size.expand());
+// Never below 0: a setting with some bounce carries a collapse past it, and CSS ignores a negative size.
+draw(panel, { height: size.height }, ({ height }) => ({ height: `${Math.max(0, height.value)}px` }));
+toggle.onclick = () => {
+  if (size.expanded) size.collapse();
+  else size.expand();
+  // Collapsed content is only clipped. `inert` keeps Tab and screen readers out of it.
+  panel.inert = !size.expanded;
+};
 
 // A card that springs from where it was to where a DOM change put it.
 const item = layout(card);
@@ -134,6 +166,8 @@ item.play(); // a change while it still moves is a Shift: no jump
 item.delta.springs.x.jump(pointerX - startX);
 item.delta.setTarget({ x: 0, y: 0 });
 ```
+
+The default setting, `'smooth'`, has some bounce, so keep the `Math.max(0, …)` in what you draw: without it the panel sticks at its last positive height while the Spring is below 0. A panel that starts collapsed (`expanded: false`) needs `inert` from the start.
 
 `draw()` and `layout()` write the inline `transform`. A CSS animation or transition on the individual `scale`, `translate` or `rotate` properties still applies: it combines with that `transform` (the browser applies `translate`, then `rotate`, then `scale`, then `transform`). During a Layout animation `transform-origin` is `0 0`, so an animated `scale` scales the spring's translate too.
 
@@ -160,10 +194,25 @@ function Drawer({ open }: { open: boolean }) {
 ```
 
 - `useSpring(target, setting?, options?)` and `useGroup(targets, setting?, options?)` start at Rest at their targets. When a render passes a different target, the Spring (or only the Group members whose target changed) Retargets. A different setting is taken mid-flight with no jump; an equal setting written as a new object is no change. They can still be driven directly (`setTarget`, `jump`, `coast`, `draggable()`): a Spring or Group member moved directly stays where it is, or keeps moving, until its own target prop changes. Options, and a Group's keys, are read on first render. Unmounting stops them where they are, and a pending move resolves `{ finished: false }`.
-- `useDerive(sources, fn)` uses the latest `fn` whenever it recomputes, and is disposed on unmount. Its sources are read on first render.
+- `useDerive(sources, fn)` uses the latest `fn` whenever it recomputes, and is disposed on unmount. It recomputes only when a source moves: when only a prop that `fn` uses changes, the value stays as it was until then. Use that prop in `useDraw`'s `fn` instead, which runs after every commit. Its sources are read on first render.
 - `useDraw(ref, sources, fn)` draws at once, at most once per frame a source moved, and again after every commit, so `fn` can use props and state. A property `fn` no longer returns is removed. It stops on unmount.
 - Reduced motion is one engine-wide setting, meant to be set once at the app root. `MotionProvider`'s `reducedMotion` prop (`true`, `false`, `'system'` or a `MotionPreference`) calls `setReducedMotion` for the whole engine once the provider mounts and whenever the prop changes, and puts the engine back to `'system'` (the default) when the provider unmounts. Leave the prop out to leave the engine setting alone. Springs read it from their next Target, so an in-app switch applies to Springs already on screen. `useReducedMotion()` reports the engine-wide value and re-renders when a provider changes it or the OS preference changes.
 - `MotionProvider`'s `scheduler` prop applies to the hooks in its subtree; nested providers inherit it unless they set their own.
+
+#### Server rendering
+
+`useDraw()` doesn't run on a server, so the HTML has no motion styles: a closed drawer would show until hydration. Set the starting style by hand, to what `fn` returns at Rest:
+
+```tsx
+function Drawer({ open }: { open: boolean }) {
+  const ref = useRef<HTMLElement>(null);
+  const x = useSpring(open ? 0 : -320, 'snappy');
+  useDraw(ref, { x }, ({ x }) => ({ transform: `translateX(${x.value}px)` }));
+  return <nav ref={ref} style={{ transform: `translateX(${open ? 0 : -320}px)` }} />;
+}
+```
+
+After hydration `useDraw()` writes over it at every commit, before the browser paints, so it causes no jump when `open` changes.
 
 #### Layout animation and Presence
 
@@ -181,6 +230,23 @@ function Item({ label }: { label: string }) {
 ```
 
 It only sees changes between its own component's commits: a layout change made by another component's render is animated at this component's next commit. A changed setting is taken mid-flight; on unmount it stops and restores the element's own `transform`.
+
+`useLayout` and a `useDraw` that returns a `transform` can't share an element: both write its `transform`, so the Layout animation is overwritten. Use a wrapper element:
+
+```tsx
+function Card({ raised }: { raised: boolean }) {
+  const place = useRef<HTMLLIElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const scale = useSpring(raised ? 1.05 : 1);
+  useLayout(place);
+  useDraw(card, { scale }, ({ scale }) => ({ transform: `scale(${scale.value})` }));
+  return (
+    <li ref={place}>
+      <div ref={card} />
+    </li>
+  );
+}
+```
 
 `usePresence(open, springs)` keeps a subtree mounted while its exit motion runs (Presence). It returns `true` while `open`, and after `open` turns `false` until every Spring in `springs` (each member of a Group) is at Rest at the last Target it was sent to; then the component re-renders once and it returns `false`. It only waits: drive the exit from the same `open`. Opening again mid-exit keeps the subtree mounted, and `useSpring` Retargets from where it is, keeping its velocity.
 
@@ -302,7 +368,7 @@ Frame rate and JavaScript time per frame. Every element keeps getting new Target
 
 Measured on an Apple M4 Pro, on battery, in Chrome 158 with a 120 Hz display: medians of three runs. The JavaScript time is the library's, plus the painting for the canvas. Phones are slower, so expect to reach these limits with fewer elements. The canvas column reads its Springs directly in a frame loop of its own. `onFrame()` adds to that: with 5 Springs each, about 0.4 ms a frame at 2,000 elements and 1.5 ms at 8,000, measured separately in headless Chromium.
 
-To measure your own changes to the engine, see the [performance ledger](bench/LEDGER.md) and the [stress page](../motion-stress/README.md).
+To measure your own changes to the engine, see the [performance ledger](https://github.com/danbernardi/buttery-ui/blob/main/packages/motion/bench/LEDGER.md) and the [stress page](https://github.com/danbernardi/buttery-ui/blob/main/packages/motion-stress/README.md).
 
 ## Size
 
@@ -334,7 +400,7 @@ pnpm motion:stress  # browser stress page on :4310: open it in a visible tab of 
 - **Every change to the engine source** runs `pnpm motion:bench` and puts the change against the committed baseline (the table it prints) in the PR description. A scenario more than 10% slower needs a stated reason.
 - **A perf change** rebases onto the branch it merges into and re-runs the benchmark there and on the change, back to back, just before merging. In the same PR it adds its row to the ledger and refreshes the baseline (`pnpm motion:bench:baseline`). One that makes any scenario slower beyond the noise band is not merged.
 
-The ledger, the noise band and the back-to-back commands are in [`bench/LEDGER.md`](bench/LEDGER.md); the stress page's workflow is in [`packages/motion-stress`](../motion-stress/README.md). The benchmark only reports: it never runs in CI.
+The ledger, the noise band and the back-to-back commands are in [`bench/LEDGER.md`](https://github.com/danbernardi/buttery-ui/blob/main/packages/motion/bench/LEDGER.md); the stress page's workflow is in [`packages/motion-stress`](https://github.com/danbernardi/buttery-ui/blob/main/packages/motion-stress/README.md). The benchmark only reports: it never runs in CI.
 
 ## License
 

@@ -30,6 +30,9 @@ export type UseLayoutOptions = LayoutOptions;
  * element, that element is measured afresh, with no motion. A changed `setting` is taken
  * mid-flight with no jump. On unmount it stops and restores the element's own `transform`.
  *
+ * Don't also draw a `transform` on the same element with `useDraw`: both write it, so the Layout
+ * animation is overwritten. Put `useLayout` on a wrapper element and `useDraw` on the one inside.
+ *
  * @param ref - The element to animate, as a ref object attached to it.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
  *   `{ stiffness, damping, mass }`. Defaults to `'smooth'`. An invalid one throws inside React.

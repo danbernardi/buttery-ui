@@ -30,6 +30,11 @@ export interface Derived extends Source {
  * once when Reduced motion turns on or off, so an `fn` that checks {@link isReducedMotion} is
  * current at once). `fn` should be pure: it only turns numbers into a number.
  *
+ * Only Springs and Derived values report that they moved, and so cause a recompute and a redraw.
+ * A Source of your own is accepted, but it is read again only when one of those beside it moves:
+ * a value derived from your own Sources alone keeps its first result. To have a number of your own
+ * followed, put it in a Spring and `jump()` it.
+ *
  * The {@link Samples} passed to `fn` are only valid during that call: don't keep the objects.
  *
  * A small composition helper, not a reactive framework: it follows exactly the sources it is
