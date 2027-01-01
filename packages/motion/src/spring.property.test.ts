@@ -1,6 +1,6 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
-import { createTestScheduler, spring } from './index.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestScheduler, setReducedMotion, spring } from './index.js';
 
 const setting = fc.record({
   stiffness: fc.double({ min: 1, max: 2000, noNaN: true }),
@@ -135,6 +135,46 @@ describe('Shift (property)', () => {
             scheduler.advance(ms);
             check();
           }
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});
+
+describe('Reduced motion (property)', () => {
+  afterEach(() => setReducedMotion('system'));
+
+  it('never crosses the Target, for any distance, velocity and frame length, and comes to Rest', () => {
+    setReducedMotion(true);
+    const fast = fc.double({ min: -50_000, max: 50_000, noNaN: true });
+    fc.assert(
+      fc.property(
+        position,
+        position,
+        position,
+        fast,
+        fast,
+        fc.double({ min: 0, max: 300, noNaN: true }),
+        fc.double({ min: 1, max: 100, noNaN: true }),
+        (initial, first, second, v1, v2, retargetAt, frameMs) => {
+          const scheduler = createTestScheduler();
+          const s = spring(initial, 'bouncy', { scheduler });
+          /** Checks that `s` stays on the side of `target` it is on now for the next `ms`. */
+          const staysOnItsSide = (target: number, ms: number) => {
+            const side = Math.sign(s.value - target);
+            for (let t = 0; t < ms && scheduler.pendingFrames > 0; t += frameMs) {
+              scheduler.frame(frameMs);
+              const past = side === 0 ? Math.abs(s.value - target) : -side * (s.value - target);
+              expect(past).toBeLessThanOrEqual(1e-9);
+            }
+          };
+          s.setTarget(first, { velocity: v1 });
+          staysOnItsSide(first, retargetAt);
+          s.setTarget(second, { velocity: v2 });
+          staysOnItsSide(second, 10_000);
+          expect(s.atRest).toBe(true);
+          expect(s.value).toBe(second);
         },
       ),
       { numRuns: 500 },
