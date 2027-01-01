@@ -10,6 +10,16 @@ const on = (scheduler: TestScheduler) => ({
 });
 
 describe('useGroup', () => {
+  it('throws inside React for a target that is not a finite number, before any member moves', () => {
+    const scheduler = createTestScheduler();
+    const nan = 'It must be a finite number.';
+    expect(() => renderHook(() => useGroup({ x: 0, y: NaN }), on(scheduler))).toThrow(`Invalid initial value for "y": NaN. ${nan}`);
+    const { result, rerender } = renderHook(({ x, y }) => useGroup({ x, y }), { ...on(scheduler), initialProps: { x: 0, y: 0 } });
+    const box = result.current;
+    expect(() => rerender({ x: 50, y: NaN })).toThrow(`Invalid Target given to setTarget() for "y": NaN. ${nan}`);
+    expect(box.target).toEqual({ x: 0, y: 0 });
+  });
+
   it('Retargets only the members whose target changed, leaving the others undisturbed', () => {
     const scheduler = createTestScheduler();
     const { result, rerender } = renderHook(({ x, y }) => useGroup({ x, y }, 'bouncy'), {

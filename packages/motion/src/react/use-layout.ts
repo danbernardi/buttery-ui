@@ -32,7 +32,7 @@ export type UseLayoutOptions = LayoutOptions;
  *
  * @param ref - The element to animate, as a ref object attached to it.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
- *   `{ stiffness, damping, mass }`. Defaults to `'smooth'`.
+ *   `{ stiffness, damping, mass }`. Defaults to `'smooth'`. An invalid one throws inside React.
  * @param options - `layout()` options (see {@link UseLayoutOptions}).
  *
  * @example

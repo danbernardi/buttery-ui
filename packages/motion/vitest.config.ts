@@ -37,6 +37,7 @@ export default defineConfig({
         'src/source.ts': full,
         'src/listeners.ts': full,
         'src/bounds.ts': full,
+        'src/checks.ts': full,
         'src/draw.ts': full,
         'src/settings.ts': full,
         'src/group.ts': full,
