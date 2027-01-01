@@ -67,7 +67,7 @@
     {
       "name": "core (whole entry)",
       "path": "dist/index.js",
-      "limit": "3.6 kB"
+      "limit": "4.2 kB"
     },
     {
       "name": "gestures (whole entry)",
@@ -78,13 +78,13 @@
       "name": "layout: autoSize",
       "path": "dist/layout/index.js",
       "import": "{ autoSize }",
-      "limit": "2.6 kB"
+      "limit": "3.2 kB"
     },
     {
       "name": "layout: layout",
       "path": "dist/layout/index.js",
       "import": "{ layout }",
-      "limit": "3.6 kB"
+      "limit": "4.2 kB"
     },
     {
       "name": "react (whole entry)",
@@ -92,7 +92,7 @@
       "ignore": [
         "react"
       ],
-      "limit": "4.8 kB"
+      "limit": "5.4 kB"
     }
   ],
   "peerDependencies": {

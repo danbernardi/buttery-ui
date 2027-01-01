@@ -10,6 +10,7 @@ import {
   tilt,
   type Spring,
   type SpringSetting,
+  type TestScheduler,
 } from './index.js';
 
 afterEach(() => {
@@ -255,7 +256,7 @@ describe('reduced motion: Springs', () => {
     expect(x.value).toBe(200);
   });
 
-  it('follows an OS change within a move under way, with no new Interruption: a Coast springs back from its bound with the snappy Preset', async () => {
+  it('follows an OS change within a move under way, with no new Interruption: a Coast stops at its bound', async () => {
     const { change } = osPreference(false);
     const motion = await freshImport();
     /** Coasts a Spring into a bound, turning the OS preference on mid-glide if `turnOn`. */
@@ -274,10 +275,11 @@ describe('reduced motion: Springs', () => {
       change(false);
       return values;
     };
-    // In Reduced motion it springs back as a Spring set to snappy does.
-    const snappy = glide('snappy', 'keep', false);
-    expect(glide('bouncy', 'snappy', true)).toEqual(snappy);
-    expect(glide('bouncy', 'snappy', false)).not.toEqual(snappy);
+    expect(Math.max(...glide('bouncy', 'snappy', true))).toBe(100);
+    // Without it, or with 'keep', it passes the bound and springs back.
+    const springsBack = glide('bouncy', 'snappy', false);
+    expect(Math.max(...springsBack)).toBeGreaterThan(110);
+    expect(glide('bouncy', 'keep', true)).toEqual(springsBack);
   });
 
   it('gives every member of a Group the same choice', async () => {
@@ -287,6 +289,103 @@ describe('reduced motion: Springs', () => {
     const result = box.setTarget({ x: 100, y: 50 });
     expect(box.value).toEqual({ x: 100, y: 50 });
     await expect(result).resolves.toEqual({ finished: true });
+  });
+});
+
+describe('reduced motion: no overshoot, however fast', () => {
+  /** Runs `scheduler` until every Spring is at Rest, and returns every value `x` drew. */
+  const drawn = (scheduler: TestScheduler, x: Spring) => {
+    const values: number[] = [];
+    while (scheduler.pendingFrames > 0) {
+      scheduler.frame();
+      values.push(x.value);
+    }
+    return values;
+  };
+  const create = (options: Parameters<typeof spring>[2] = {}) => {
+    const scheduler = createTestScheduler();
+    return { scheduler, x: spring(0, 'bouncy', { ...options, scheduler }) };
+  };
+
+  it('never passes the Target after a fast Velocity handoff', async () => {
+    setReducedMotion(true);
+    const { scheduler, x } = create();
+    const result = x.setTarget(100, { velocity: 6000 });
+    expect(x.value).toBe(0);
+    expect(Math.max(...drawn(scheduler, x))).toBe(100);
+    await expect(result).resolves.toEqual({ finished: true });
+  });
+
+  it('never passes a nearer Target given mid-flight, and leaves from where it is', () => {
+    setReducedMotion(true);
+    const { scheduler, x } = create();
+    x.setTarget(1000);
+    scheduler.advance(50);
+    const before = x.value;
+    x.setTarget(before + 1);
+    expect(x.value).toBeCloseTo(before, 9);
+    expect(Math.max(...drawn(scheduler, x))).toBe(before + 1);
+  });
+
+  it('never passes the Target once the setting changes, in a move that started before Reduced motion', () => {
+    setReducedMotion(false);
+    const { scheduler, x } = create();
+    x.setTarget(100, { velocity: 6000 });
+    scheduler.frame(5);
+    const before = x.value;
+    expect(before).toBeLessThan(100);
+    setReducedMotion(true);
+    x.setSetting('gentle');
+    expect(x.value).toBeCloseTo(before, 9);
+    expect(Math.max(...drawn(scheduler, x))).toBe(100);
+  });
+
+  it('stops a Coast at the bound it meets', async () => {
+    setReducedMotion(true);
+    for (const side of [1, -1]) {
+      const { scheduler, x } = create();
+      const result = x.coast({ velocity: side * 30000, bounds: { min: -100.1, max: 100.1 } });
+      const values = drawn(scheduler, x);
+      expect(Math.max(...values.map((value) => value * side))).toBe(100.1);
+      expect(x.value).toBe(side * 100.1);
+      await expect(result).resolves.toEqual({ finished: true });
+    }
+  });
+
+  it('never passes the bound when a Coast starts beyond it, thrown back at it', () => {
+    setReducedMotion(true);
+    const { scheduler, x } = create();
+    x.jump(150);
+    x.coast({ velocity: -9000, bounds: { max: 100 } });
+    expect(Math.min(...drawn(scheduler, x))).toBe(100);
+  });
+
+  it('comes to Rest at once when already at its Target, whatever the velocity given', async () => {
+    setReducedMotion(true);
+    const { scheduler, x } = create();
+    await expect(x.setTarget(0, { velocity: 4000 })).resolves.toEqual({ finished: true });
+    expect([x.value, x.atRest, scheduler.pendingFrames]).toEqual([0, true, 0]);
+  });
+
+  it('keeps a velocity away from the Target, and one too slow to cross it', () => {
+    setReducedMotion(true);
+    const { x } = create();
+    x.setTarget(100, { velocity: -6000 });
+    expect(x.velocity).toBe(-6000);
+    x.setTarget(100, { velocity: 1000 });
+    expect(x.velocity).toBe(1000);
+    x.setTarget(-100, { velocity: 6000 });
+    expect(x.velocity).toBe(6000);
+  });
+
+  it("keeps every velocity with 'keep', and with Reduced motion off", () => {
+    for (const reduced of [true, false]) {
+      setReducedMotion(reduced);
+      const { scheduler, x } = create({ reducedMotion: reduced ? 'keep' : 'snappy' });
+      x.setTarget(100, { velocity: 6000 });
+      expect(x.velocity).toBe(6000);
+      expect(Math.max(...drawn(scheduler, x))).toBeGreaterThan(140);
+    }
   });
 });
 
@@ -350,7 +449,7 @@ describe('reduced motion: Effects', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, 'bouncy', { scheduler });
     const speed = derive({ x }, ({ x }) => x.velocity);
-    x.setTarget(0, { velocity: 4000 });
-    expect(speed.value).toBe(4000);
+    x.setTarget(100, { velocity: -4000 });
+    expect(speed.value).toBe(-4000);
   });
 });
