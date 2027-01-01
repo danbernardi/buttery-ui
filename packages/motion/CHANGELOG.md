@@ -1,5 +1,26 @@
 # @buttery-ui/motion
 
+## 0.3.0
+
+### Minor Changes
+
+- 645a475: New entry point `@buttery-ui/motion/react`: `useSpring`, `useGroup`, `useDerive`, `useDraw` and `useReducedMotion`, and a `MotionProvider`, mounted once at the app root, that sets the engine-wide Reduced motion setting from React state (restoring `'system'` on unmount) and can pass in a scheduler for its subtree (such as a test scheduler for component tests). Hooks keep one instance for the component's life, Retarget when a render passes a new target, take a new setting mid-flight with no jump, and never re-render per frame. React is an optional peer dependency, used by this entry only.
+- 5f3d9c6: `@buttery-ui/motion/react` gains `useLayout` and `usePresence`. `useLayout(ref, setting?, options?)` measures an element after every commit and plays a Layout animation for any change in its Layout box, with no manual snapshot: a change mid-animation is a Shift, and scrolling plays nothing. `usePresence(open, springs)` keeps a subtree mounted after `open` turns `false` until the given Springs and Groups reach Rest, then unmounts it with one re-render; opening again mid-exit keeps it mounted. Neither re-renders per frame.
+- 3177a9a: Springs and Groups gain `atRest`, which reads whether they are at Rest now (for a Group, every member). `usePresence` waits on it, and its parameter type is named `ExitMotion`. `useDerive` no longer leaves a Derived value subscribed when React throws a render away (Strict Mode's second call, a render that never commits).
+
+### Patch Changes
+
+- 57b0946: `draw()` compares each returned value with the one it last wrote before converting it to a string, and keeps what it wrote across frames instead of building a new object of strings every frame. What reaches the element is unchanged.
+- a0090d9: `draw()` converts each property name to its CSS name once and reuses it, instead of on every write.
+- c43f6a8: The frame loop no longer removes and re-adds every `draw()` and `onFrame()` job from the set that holds the Springs on every frame: draws are queued in a per-frame list and run once, after the Springs that moved them.
+- c7c12e7: The README has a Performance section: which output and how many `draw()` calls to use, and when to move to a canvas, with measured figures. The docs of `Samples`, `draw()`, `onFrame()` and `derive()` now say that the Samples passed to your function are only valid during that call.
+- 273555d: Read the OS Reduced motion preference once, on first use, and keep it current from the media query's `change` event, instead of asking the browser on every Derived read and every `setTarget()`. Importing the core still has no side effects.
+- f71cc48: Springs compute their curve's natural frequency and damping ratio once when a curve starts (a Retarget, a settings change, or crossing a bound), not on every solve. Motion is unchanged.
+- f793edb: A Spring is one object with shared methods instead of about 20 closures, so it takes much less memory and a frame costs less, most of all with thousands of Springs. Methods still work when taken off the Spring (`const { setTarget } = x`). The Spring object itself looks different at runtime: its methods and readings are getters on its prototype, so `{ ...x }`, `Object.keys(x)` and `JSON.stringify(x)` no longer give them, and a method can't be replaced by assignment (`x.setTarget = fn` throws). The measured gain of this and the other speed changes in this release is in the [performance ledger](https://github.com/danbernardi/buttery-ui/blob/main/packages/motion/bench/LEDGER.md).
+- 658c988: A Spring converts its setting to physics once per setting, not on every `setTarget()`, `coast()` or settings change, which makes interrupt storms cheaper. A setting is now read once, when given: to change it, call `setSetting()` rather than changing the object passed.
+- cc62180: A Spring now solves its Sample at most once per frame, however many readers (`draw()`, Derived values, Effects) read its `value` and `velocity`. Any Interruption or settings change still takes effect at once, in the same frame.
+- f69e769: Springs and Derived values keep their watchers themselves, so reporting a move each frame needs no WeakMap lookup, and costs nothing when nothing draws from them. No API change.
+
 ## 0.2.0
 
 ### Minor Changes
