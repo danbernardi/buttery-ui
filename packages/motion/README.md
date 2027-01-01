@@ -176,7 +176,7 @@ function Item({ label }: { label: string }) {
 
 It only sees changes between its own component's commits: a layout change made by another component's render is animated at this component's next commit. A changed setting is taken mid-flight; on unmount it stops and restores the element's own `transform`.
 
-`usePresence(open, springs)` keeps a subtree mounted while its exit motion runs (Presence). It returns `true` while `open`, and after `open` turns `false` until every Spring and Group in `springs` is at Rest (`atRest`); then the component re-renders once and it returns `false`. It only waits: drive the exit from the same `open`. Opening again mid-exit keeps the subtree mounted, and `useSpring` Retargets from where it is, keeping its velocity.
+`usePresence(open, springs)` keeps a subtree mounted while its exit motion runs (Presence). It returns `true` while `open`, and after `open` turns `false` until every Spring in `springs` (each member of a Group) is at Rest at the last Target it was sent to; then the component re-renders once and it returns `false`. It only waits: drive the exit from the same `open`. Opening again mid-exit keeps the subtree mounted, and `useSpring` Retargets from where it is, keeping its velocity.
 
 ```tsx
 import { useDraw, usePresence, useSpring } from '@buttery-ui/motion/react';
@@ -190,7 +190,40 @@ function Sheet({ open }: { open: boolean }) {
 }
 ```
 
-The exit is first checked at the frame after `open` turns `false`, so Springs may start moving in any effect of that commit; an exit with nowhere to move (or a Jump in Reduced motion) unmounts at that frame. Neither hook re-renders per frame.
+When an exit ends:
+
+- An exit Retargeted midway ends at its new Target.
+- A Catch holds the element on screen, and so does a drag: being stopped on the way is not arriving. This works with `draggable()`, and with `gesture()` and `jump()`.
+- `open` stays the source of truth. A Release that settles the element open while `open` is `false` unmounts it on arrival, so set `open` from `settle`.
+- An element let go mid-exit with nowhere to go (no Snap points and no velocity) stays mounted where it was left, until you move it or open it.
+- An exit with nowhere to move, or an instant one in Reduced motion, unmounts at the frame after `open` turns `false`. Springs may start moving in any effect of that commit.
+
+A sheet that can be caught and dragged, while it closes too:
+
+```tsx
+import { draggable } from '@buttery-ui/motion/gestures';
+import { useDraw, usePresence, useSpring } from '@buttery-ui/motion/react';
+
+const HEIGHT = 400;
+
+// `setOpen` is the setter of the `useState` that holds `open`.
+function DragSheet({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const y = useSpring(open ? 0 : HEIGHT, 'snappy');
+  const present = usePresence(open, [y]);
+  useDraw(ref, { y }, ({ y }) => ({ transform: `translateY(${y.value}px)` }));
+  useEffect(() => {
+    if (!present) return;
+    const drag = draggable(ref.current!, { y, snapPoints: { y: [0, HEIGHT] } });
+    // `target` is the Snap point it was let go toward.
+    drag.on('settle', () => setOpen(y.target === 0));
+    return drag.dispose;
+  }, [present, y, setOpen]);
+  return present ? <div ref={ref} className="sheet" style={{ height: HEIGHT, touchAction: 'none' }} /> : null;
+}
+```
+
+Neither hook re-renders per frame.
 
 Component tests pass a test scheduler through the provider:
 
@@ -273,7 +306,7 @@ Minified and brotlied, with all dependencies (there are none), measured by [size
 | `@buttery-ui/motion/gestures` (whole entry)              | 2.02 kB | 2.1 kB |
 | `import { autoSize } from '@buttery-ui/motion/layout'`   | 2.57 kB | 2.6 kB |
 | `import { layout } from '@buttery-ui/motion/layout'`     | 3.52 kB | 3.6 kB |
-| `@buttery-ui/motion/react` (whole entry, without React)  | 4.72 kB | 4.8 kB |
+| `@buttery-ui/motion/react` (whole entry, without React)  | 5.37 kB | 5.4 kB |
 
 Each layout and React size includes the core it builds on. A bundler that tree-shakes ships only what you import.
 
