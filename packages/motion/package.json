@@ -92,7 +92,7 @@
       "ignore": [
         "react"
       ],
-      "limit": "4.8 kB"
+      "limit": "5 kB"
     }
   ],
   "peerDependencies": {

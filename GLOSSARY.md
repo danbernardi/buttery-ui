@@ -74,7 +74,7 @@ How far a **Layout animation** draws an element from its **Layout box**: the dif
 _Avoid_: Offset, displacement, inverse
 
 **Presence**:
-An element staying on screen after it has been removed, until its exit motion reaches **Rest**.
+An element staying on screen after it has been removed, until its exit motion comes to **Rest** where it was last sent. A **Catch** holds it on screen: being stopped on the way is not arriving.
 _Avoid_: Exit animation, unmount delay
 
 **Time scale**:
