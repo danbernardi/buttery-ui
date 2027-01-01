@@ -34,6 +34,9 @@ export type UseSpringOptions = SpringOptions;
  * driven directly (`setTarget`, `jump`, `coast`); a render then only moves it when `target`
  * itself changes.
  *
+ * Invalid input throws, as in `spring()`, and here it throws inside React: a `target` of `NaN` or
+ * an invalid `setting` unmounts the tree up to the nearest error boundary.
+ *
  * @param target - Where it rests: its first value, then its Target whenever this changes.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
  *   `{ stiffness, damping, mass }`. Defaults to `'smooth'`.
@@ -64,6 +67,9 @@ export function useSpring(target: number, setting?: SpringSetting, options: UseS
  * others carry on undisturbed. A different `setting` is taken mid-flight with no jump.
  *
  * The keys are read on first render: keep the same keys for the component's life.
+ *
+ * Invalid input throws, as in `group()`, and here it throws inside React: a member's target of
+ * `NaN` or an invalid `setting` unmounts the tree up to the nearest error boundary.
  *
  * @param targets - Each member's Target, by name, such as `{ x, y, scale }`.
  * @param setting - How every member moves. Defaults to `'smooth'`.
