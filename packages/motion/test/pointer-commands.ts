@@ -30,7 +30,45 @@ const pointerUp: BrowserCommand<[button?: 'left' | 'right']> = async (context, b
   await context.page.mouse.up({ button });
 };
 
-export const pointerCommands = { pointerMove, pointerDown, pointerUp };
+type Page = BrowserCommandContext['page'];
+type Session = Awaited<ReturnType<ReturnType<Page['context']>['newCDPSession']>>;
+const sessions = new WeakMap<Page, Promise<Session>>();
+/** The page's one DevTools session: a touch must move and end in the session it started in. */
+const devtools = ({ page }: BrowserCommandContext) => {
+  let session = sessions.get(page);
+  if (!session) sessions.set(page, (session = page.context().newCDPSession(page)));
+  return session;
+};
+
+/** One step of a real touch, sent over the DevTools protocol: Playwright can only tap. */
+const touch: BrowserCommand<[type: 'start' | 'move' | 'end', x?: number, y?: number]> = async (context, type, x = 0, y = 0) => {
+  const session = await devtools(context);
+  await session.send('Input.dispatchTouchEvent', {
+    type: ({ start: 'touchStart', move: 'touchMove', end: 'touchEnd' } as const)[type],
+    touchPoints: type === 'end' ? [] : [await toPage(context, x, y)],
+  });
+};
+
+/** One step of a real pen, sent over the DevTools protocol: Playwright has no pen. */
+const pen: BrowserCommand<[type: 'down' | 'move' | 'up', x: number, y: number, held?: boolean]> = async (
+  context,
+  type,
+  x,
+  y,
+  held = false,
+) => {
+  const session = await devtools(context);
+  await session.send('Input.dispatchMouseEvent', {
+    type: ({ down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' } as const)[type],
+    ...(await toPage(context, x, y)),
+    button: type === 'move' && !held ? 'none' : 'left',
+    buttons: type === 'down' || held ? 1 : 0,
+    clickCount: type === 'move' ? 0 : 1,
+    pointerType: 'pen',
+  });
+};
+
+export const pointerCommands = { pointerMove, pointerDown, pointerUp, touch, pen };
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
@@ -40,5 +78,9 @@ declare module 'vitest/browser' {
     pointerDown(button?: 'left' | 'right'): Promise<void>;
     /** Releases a real mouse button (default left). */
     pointerUp(button?: 'left' | 'right'): Promise<void>;
+    /** Starts, moves or ends a real touch, at client coordinates (x, y) of the test page. */
+    touch(type: 'start' | 'move' | 'end', x?: number, y?: number): Promise<void>;
+    /** Presses, moves or lifts a real pen at client coordinates (x, y); `held` keeps it in contact through a move. */
+    pen(type: 'down' | 'move' | 'up', x: number, y: number, held?: boolean): Promise<void>;
   }
 }

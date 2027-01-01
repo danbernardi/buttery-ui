@@ -218,7 +218,8 @@ const together = (results: Promise<SpringResult>[]) =>
  *
  * A tap that caught a moving element settles it as a still Release would: on the nearest Snap
  * point, or back within its bounds. A tap on a resting element leaves it be, and reaches the
- * content inside as a click. A cancelled gesture settles as a still Release.
+ * content inside as a click. A cancelled gesture, such as one whose release was lost outside the
+ * element (see {@link gesture}), settles as a still Release.
  *
  * It only moves the Springs: draw the element from them (see `draw`). Their values are in px of
  * pointer movement, so draw them as a translation. In Reduced motion, the drag itself is
