@@ -34,6 +34,9 @@ export type UseSpringOptions = SpringOptions;
  * driven directly (`setTarget`, `jump`, `coast`); a render then only moves it when `target`
  * itself changes.
  *
+ * Invalid input throws, as in `spring()`, and here it throws inside React: a `target` of `NaN` or
+ * an invalid `setting` unmounts the tree up to the nearest error boundary.
+ *
  * @param target - Where it rests: its first value, then its Target whenever this changes.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or
  *   `{ stiffness, damping, mass }`. Defaults to `'smooth'`.
@@ -63,7 +66,13 @@ export function useSpring(target: number, setting?: SpringSetting, options: UseS
  * value for a member, that member Retargets from where it is, keeping its velocity, and the
  * others carry on undisturbed. A different `setting` is taken mid-flight with no jump.
  *
+ * Its members can also be driven directly (`setTarget`, `jump`, `coast`, a drag): a member
+ * moved directly keeps its position, or its motion, until its own value in `targets` changes.
+ *
  * The keys are read on first render: keep the same keys for the component's life.
+ *
+ * Invalid input throws, as in `group()`, and here it throws inside React: a member's target of
+ * `NaN` or an invalid `setting` unmounts the tree up to the nearest error boundary.
  *
  * @param targets - Each member's Target, by name, such as `{ x, y, scale }`.
  * @param setting - How every member moves. Defaults to `'smooth'`.
@@ -88,17 +97,21 @@ export function useGroup<K extends string>(
     setting,
   );
   const latest = useLatest(targets);
+  // The prop last applied for each member: a copy, since the caller may change its own object.
+  const applied = useRef({ ...targets });
   const targetsKey = JSON.stringify(targets);
   useEffect(() => {
     const next = latest.current;
     const changed: Partial<Record<K, number>> = {};
     let any = false;
     for (const name in box.springs) {
-      if (box.springs[name].target !== next[name]) {
+      // A new prop equal to the live Target is no Interruption.
+      if (next[name] !== applied.current[name] && next[name] !== box.springs[name].target) {
         changed[name] = next[name];
         any = true;
       }
     }
+    applied.current = { ...next };
     if (any) box.setTarget(changed);
   }, [box, targetsKey, latest]);
   return box;
@@ -108,6 +121,8 @@ export function useGroup<K extends string>(
  * A Derived value that lives as long as the component: the same instance on every render,
  * disposed on unmount. `fn` is read from the latest render each time the value is computed,
  * which happens only in frames where a source moved; it should depend only on its samples.
+ * When only a prop or state that `fn` uses changes, the value stays as it was until a source
+ * moves. Use that prop in {@link useDraw}'s `fn` instead, which runs after every commit.
  *
  * The sources are read on first render: pass the same Springs and Derived values for the
  * component's life (a Spring from {@link useSpring} or {@link useGroup} always is).
@@ -135,6 +150,12 @@ export function useDerive<S extends Sources<S>>(sources: S, fn: (samples: Sample
  * cycle, so motion causes no re-render. It also draws after every commit of the component,
  * so `fn` can use props and state, and a property `fn` no longer returns is removed. It stops
  * on unmount.
+ *
+ * Don't draw a `transform` on an element that has `useLayout`: both write it, so the Layout
+ * animation is overwritten. Give `useLayout` a wrapper element.
+ *
+ * It doesn't run on a server, so server-rendered HTML has none of these styles until hydration.
+ * Set the starting ones in the element's `style` prop.
  *
  * @param ref - The element to write to, as a ref object attached to it.
  * @param sources - The Springs and Derived values to draw from, by name.

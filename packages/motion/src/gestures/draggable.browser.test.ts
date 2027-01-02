@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
-import { createTestScheduler, setReducedMotion, spring, type SpringResult, type TestScheduler } from '../index.js';
+import { loseCapture, uncaught } from '../../test/browser-helpers.js';
+import { createTestScheduler, draw, setReducedMotion, spring, tilt, type SpringResult, type TestScheduler } from '../index.js';
 import { draggable, type DraggableOptions } from './index.js';
 
 const cleanups: (() => void)[] = [];
@@ -48,6 +49,44 @@ async function drag(scheduler: TestScheduler, points: [number, number][], { rele
 }
 
 describe('draggable', () => {
+  it('leaves an Effect on the dragged Spring neutral, and drives one on a Spring that chases it', async () => {
+    const { el, scheduler, x } = setup({ snapPoints: { x: [0, 300] } });
+    const own = tilt(x);
+    const chase = spring(0, 'snappy', { scheduler });
+    x.on('change', ({ value }) => chase.setTarget(value));
+    const lean = tilt(chase);
+    cleanups.push(
+      draw(el, { x, lean }, ({ x, lean }) => ({ transform: `translateX(${x.value}px) rotate(${lean.value}deg)` })),
+    );
+
+    await drag(
+      scheduler,
+      [
+        [150, 150],
+        [170, 150],
+        [190, 150],
+        [210, 150],
+      ],
+      { release: false },
+    );
+    scheduler.frame();
+    expect(own.value).toBe(0);
+    expect(lean.value).toBeGreaterThan(1);
+    // The browser rounds the angle it reads back.
+    expect(el.style.transform).toContain(`translateX(60px) rotate(${lean.value.toFixed(2)}`);
+
+    // Held still, it settles flat under the pointer.
+    scheduler.advance(2000);
+    expect(el.style.transform).toBe('translateX(60px) rotate(0deg)');
+
+    // So it does once it comes to Rest after the Release.
+    await commands.pointerUp();
+    scheduler.advance(3000);
+    expect(chase.value).toBe(x.target);
+    expect(el.style.transform).toBe(`translateX(${x.target}px) rotate(0deg)`);
+    expect(scheduler.pendingFrames).toBe(0);
+  });
+
   describe('follow', () => {
     it('moves the Springs with the pointer, from where they were', async () => {
       const { scheduler, x, y } = setup({}, { x: 40, y: 10 });
@@ -362,6 +401,32 @@ describe('draggable', () => {
         [160, 190], // mostly down, so the x gesture is given up
       ]);
       expect(x.target).toBe(200);
+    });
+
+    it('settles where a still Release would when the release was lost outside the element', async () => {
+      const { el, scheduler, x } = setup({ snapPoints: { x: [0, 200, 400] } });
+      loseCapture(el);
+      await drag(scheduler, [
+        [150, 150],
+        [210, 150],
+        [270, 150],
+        [400, 150], // outside, where the element no longer sees the pointer
+      ]);
+      await commands.pointerMove(200, 150);
+      // At 120, where it was last dragged: it doesn't follow the pointer back, and isn't thrown.
+      expect(x.value).toBe(120);
+      expect(x.target).toBe(200);
+      expect(x.velocity).toBe(0);
+    });
+
+    it('does not move when the press was let go outside before the threshold', async () => {
+      const { scheduler, x } = setup();
+      await drag(scheduler, [
+        [298, 150],
+        [301, 150],
+      ]);
+      await commands.pointerMove(200, 150);
+      expect(x.value).toBe(0);
     });
 
     it('leaves a resting element where it is when given up before it moved', async () => {
@@ -711,6 +776,67 @@ describe('draggable', () => {
         scheduler.advance(1000);
         expect(x.value).toBe(200);
       });
+    });
+  });
+
+  describe('a listener that throws', () => {
+    it.each(['release', 'tap', 'cancel'] as const)('still settles after a %s listener throws', async (type) => {
+      const errors = uncaught(cleanups);
+      const { el, scheduler, x, d } = setup({ snapPoints: { x: [0, 300] } });
+      const results: Promise<SpringResult>[] = [];
+      d.on(type, () => {
+        throw new Error(type);
+      });
+      d.on('settle', ({ result }) => results.push(result));
+      // Moving, so that a tap catches it.
+      void x.setTarget(300);
+      scheduler.advance(50);
+      if (type === 'tap') await drag(scheduler, [[150, 150]]);
+      else {
+        await drag(
+          scheduler,
+          [
+            [150, 150],
+            [180, 150],
+          ],
+          { release: type === 'release' },
+        );
+      }
+      if (type === 'cancel') el.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' }));
+      expect(errors).toEqual([type]);
+      expect(results).toHaveLength(1);
+      scheduler.advance(5000);
+      await expect(results[0]).resolves.toEqual({ finished: true });
+    });
+
+    it('moves both Springs and still settles when a listener of one Spring throws', async () => {
+      const errors = uncaught(cleanups);
+      const { scheduler, x, y, d } = setup({ snapPoints: { x: [0, 300], y: [0, 300] } });
+      const results: Promise<SpringResult>[] = [];
+      d.on('settle', ({ result }) => results.push(result));
+      const off = x.on('change', () => {
+        throw new Error('change');
+      });
+      x.on('start', () => {
+        throw new Error('start');
+      });
+      await drag(
+        scheduler,
+        [
+          [150, 150],
+          [180, 170],
+        ],
+        { release: false },
+      );
+      expect([x.value, y.value]).toEqual([30, 20]);
+      off();
+      scheduler.advance(500);
+      await commands.pointerUp();
+      expect(errors).toEqual(['change', 'start']);
+      expect([x.target, y.target]).toEqual([0, 0]);
+      scheduler.advance(5000);
+      expect(results).toHaveLength(1);
+      await expect(results[0]).resolves.toEqual({ finished: true });
     });
   });
 });

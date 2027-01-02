@@ -1,7 +1,7 @@
 import { clamp, sides, type Bounds } from '../bounds.js';
 import type { Deceleration } from '../deceleration.js';
 import type { Scheduler } from '../scheduler.js';
-import { listeners } from '../listeners.js';
+import { deferErrors, listeners } from '../listeners.js';
 import type { Spring, SpringResult } from '../spring.js';
 import { gesture, type GestureEvents, type GestureElement } from './gesture.js';
 import { RESISTANCE, rubberBand } from './rubber-band.js';
@@ -120,7 +120,8 @@ export interface DraggableEvents extends GestureEvents {
 export interface Draggable {
   /**
    * Subscribes `listener` to `event` (see {@link DraggableEvents}). Listeners run
-   * synchronously, in the order they subscribed.
+   * synchronously, in the order they subscribed. One that throws stops nothing else: the other
+   * listeners run and `settle` still fires, then the browser reports the first error.
    *
    * @returns A function that unsubscribes `listener`.
    *
@@ -218,7 +219,8 @@ const together = (results: Promise<SpringResult>[]) =>
  *
  * A tap that caught a moving element settles it as a still Release would: on the nearest Snap
  * point, or back within its bounds. A tap on a resting element leaves it be, and reaches the
- * content inside as a click. A cancelled gesture settles as a still Release.
+ * content inside as a click. A cancelled gesture, such as one whose release was lost outside the
+ * element (see {@link gesture}), settles as a still Release.
  *
  * It only moves the Springs: draw the element from them (see `draw`). Their values are in px of
  * pointer movement, so draw them as a translation. In Reduced motion, the drag itself is
@@ -292,18 +294,20 @@ export function draggable(
   /**
    * Passes the gesture's `type` events on to the draggable's listeners, once `handle` has moved
    * the Springs. A handle that settles them returns the promise of that move, which `settle`
-   * then carries, right after the event.
+   * then carries, right after the event, even if a listener of the event or of a Spring throws.
    */
   const pass = <E extends keyof GestureEvents>(
     type: E,
     handle: (payload: GestureEvents[E]) => Promise<SpringResult> | void = () => {},
   ) =>
-    g.on(type, (payload) => {
-      const result = handle(payload);
-      // A gesture event's payload is the draggable's too: DraggableEvents extends GestureEvents.
-      events.emit(type, payload as DraggableEvents[E]);
-      if (result) events.emit('settle', { result });
-    });
+    g.on(type, (payload) =>
+      deferErrors(() => {
+        const result = handle(payload);
+        // A gesture event's payload is the draggable's too: DraggableEvents extends GestureEvents.
+        events.emit(type, payload as DraggableEvents[E]);
+        if (result) events.emit('settle', { result });
+      }),
+    );
   /** Settles every axis at the velocity given for it, if held: the promise of that move. */
   const letGo = (velocity: Partial<Record<Axis, number>>) => {
     if (!held) return;

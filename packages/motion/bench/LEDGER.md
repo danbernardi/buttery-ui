@@ -44,6 +44,10 @@ Each run already keeps the fastest of 5 rounds per scenario, each in a fresh pro
 scenario file, after a full GC. Remeasure the band (and update this section and
 `NOISE_BAND_PCT` in `paths.ts`) if the machine, the Node version or the benchmark changes.
 
+**From 0.3.1 on**, the benchmark's Springs use `damping: 1e-12` instead of 0, which now throws. They take
+the same path through the solver. The baseline and the noise band were not remeasured: on the unchanged
+0.3.0 engine the scenarios moved by less than 10%.
+
 ## Measuring a change
 
 The benchmark measures the built engine (`dist/`), and builds it first. It never runs in CI.

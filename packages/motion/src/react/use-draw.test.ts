@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/react';
 import { createElement, StrictMode, useRef, type ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createTestScheduler, type Spring, type TestScheduler } from '../index.js';
 import { MotionProvider, useDerive, useDraw, useGroup, useSpring } from './index.js';
@@ -50,6 +51,29 @@ describe('useDraw', () => {
     rerender(provide(scheduler, createElement(Dot, { color: 'blue' })));
     expect(getByTestId('dot').style.backgroundColor).toBe('blue');
     expect(getByTestId('dot').style.left).toBe('10px');
+  });
+
+  it('leaves a starting style set by hand in server-rendered HTML, and draws over it from hydration on', () => {
+    const scheduler = createTestScheduler();
+    function Drawer({ open }: { open: boolean }) {
+      const ref = useRef<HTMLElement>(null);
+      const x = useSpring(open ? 0 : -320, 'snappy');
+      useDraw(ref, { x }, ({ x }) => ({ transform: `translateX(${x.value}px)` }));
+      return createElement('nav', { ref, style: { transform: `translateX(${open ? 0 : -320}px)` } });
+    }
+    const tree = (open: boolean) => provide(scheduler, createElement(Drawer, { open }));
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(tree(false));
+    const nav = container.querySelector('nav')!;
+    expect(nav.style.transform).toBe('translateX(-320px)');
+
+    const { rerender } = render(tree(false), { container, hydrate: true });
+    expect(container.querySelector('nav')).toBe(nav);
+    // The commit that opens it still draws where the Spring is, not where React put it.
+    rerender(tree(true));
+    expect(nav.style.transform).toBe('translateX(-320px)');
+    act(() => scheduler.advance(2000));
+    expect(nav.style.transform).toBe('translateX(0px)');
   });
 
   it('removes a property a later render no longer returns', () => {

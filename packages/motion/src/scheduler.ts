@@ -1,3 +1,5 @@
+import { rethrow, type Failure } from './listeners.js';
+
 /**
  * Where frames and time come from. Every Spring runs on one shared frame loop
  * per scheduler, and every reading within a frame uses that frame's timestamp.
@@ -32,9 +34,16 @@ export interface TestScheduler extends Scheduler {
   readonly time: number;
   /** How many callbacks are waiting for the next frame. 0 means nothing is animating. */
   readonly pendingFrames: number;
-  /** Runs one frame, `duration` milliseconds (default: the frame duration) after the last one. */
+  /**
+   * Runs one frame, `duration` milliseconds (default: the frame duration) after the last one.
+   * If a callback throws, the rest of the frame still runs, then `frame()` throws the first
+   * error, so a broken `draw()` or listener fails your test.
+   */
   frame(duration?: number): void;
-  /** Runs frames of the frame duration until `ms` milliseconds of virtual time have passed. */
+  /**
+   * Runs frames of the frame duration until `ms` milliseconds of virtual time have passed, or
+   * until a frame throws (see {@link TestScheduler.frame}).
+   */
   advance(ms: number): void;
 }
 
@@ -64,7 +73,15 @@ export function createTestScheduler({ frameDuration = 1000 / 60, startTime = 0 }
     time += duration;
     const callbacks = queue;
     queue = [];
-    for (const callback of callbacks) callback(time);
+    let failure: Failure | undefined;
+    for (const callback of callbacks) {
+      try {
+        callback(time);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    rethrow(failure);
   };
 
   return {
@@ -101,13 +118,18 @@ export interface TimeControl {
   /**
    * Freezes engine time: every Spring holds its position and velocity, and no frames are
    * requested. Targets set while paused take effect on {@link TimeControl.resume}.
+   *
+   * What moves a Spring while paused isn't drawn either, Jumps and drags included: its value
+   * changes at once, and it is drawn on {@link TimeControl.resume} or {@link TimeControl.step}.
+   * `step(0)` draws it without advancing time.
    */
   pause(): void;
   /** Lets engine time run again from where it was paused; the time spent paused is skipped. */
   resume(): void;
   /**
    * Pauses engine time if it is running, then advances it by one frame and runs that frame
-   * right away, so motion can be inspected frame by frame.
+   * right away, so motion can be inspected frame by frame. If a callback throws, the rest of
+   * the frame still runs, then `step()` throws the first error.
    *
    * @param ms - The frame's length in real milliseconds, scaled by the Time scale like any
    *   other time. Defaults to one frame at 60 fps (1000 / 60).
@@ -129,7 +151,10 @@ export function timeControl(scheduler: Scheduler = animationFrameScheduler): Tim
 
 /** Something the loop advances once per frame (internal): a Spring. */
 export interface Job {
-  /** Advances it to `time`. Returns false once it no longer needs frames. */
+  /**
+   * Advances it to `time`. Returns false once it no longer needs frames. It never throws: it
+   * gives an error from a listener to {@link Loop.fail}.
+   */
   step(time: number): boolean;
 }
 
@@ -146,10 +171,17 @@ export interface Redraw {
 export interface Loop {
   /** The time every reading should use: the current frame's time while anything moves. */
   time(): number;
+  /**
+   * The time the frame being run started from, which is the time of the frame before it, or of
+   * the reading that started motion since. Outside a frame, the same as {@link Loop.time}.
+   */
+  frameStart(): number;
   /** Steps `job` every frame until its `step` returns false. */
   start(job: Job): void;
   /** Runs `job` once, in this frame if one is running (after the Springs), else in the next. */
   redraw(job: Redraw): void;
+  /** Takes the failure of a job's listener, if any: the frame throws the first once it is done. */
+  fail(failure: Failure | undefined): void;
 }
 
 const loops = /* @__PURE__ */ new WeakMap<Scheduler, Loop & TimeControl>();
@@ -168,12 +200,14 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   // rather than kept in `jobs`, so the Set holding every Spring is not emptied and refilled by
   // every draw every frame, and every draw runs after the Springs that moved it.
   const draws: Redraw[] = [];
-  // How many of `draws` have run in the current pass.
-  let drawn = 0;
+  // The first failure of the current pass.
+  let failure: Failure | undefined;
   // Engine time, which every reading uses: clock time passed, times the Time scale, added up
   // reading by reading. Adding it up (rather than scaling the clock) keeps it continuous when
   // the Time scale changes mid-flight, so no Spring jumps.
   let frameTime = 0;
+  // Engine time before the frame being run; undefined outside a frame.
+  let startedAt: number | undefined;
   // The latest clock time seen; undefined before the first reading.
   let clock: number | undefined;
   let scale = 1;
@@ -198,35 +232,40 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
   const busy = () => jobs.size > 0 || draws.length > 0;
 
   // Runs every Spring once at engine time, then every draw told by one of them that it moved.
-  // A draw told meanwhile (by another draw's Jump) runs in this same pass.
+  // A draw told meanwhile (by another draw's Jump) runs in this same pass. Everything runs,
+  // whatever throws; then the first error is thrown. A draw that threw is not retried: it
+  // leaves the queue like any other, until a source next moves.
   const run = () => {
     for (const job of jobs) if (!job.step(frameTime)) jobs.delete(job);
-    try {
-      for (; drawn < draws.length; drawn++) {
-        draws[drawn].run();
-        // Cleared only once it ran, so a draw that moves its own source doesn't run twice.
-        draws[drawn].queued = false;
+    for (const draw of draws) {
+      try {
+        draw.run();
+      } catch (error) {
+        failure ??= { error };
       }
-    } finally {
-      // Every draw ran, unless one threw: then it and those after it stay queued for the next frame.
-      if (drawn === draws.length) draws.length = 0;
-      else draws.splice(0, drawn);
-      drawn = 0;
+      // Cleared only once it ran, so a draw that moves its own source doesn't run twice.
+      draw.queued = false;
     }
+    draws.length = 0;
+    const first = failure;
+    failure = undefined;
+    rethrow(first);
   };
 
   const tick = (time: number) => {
     try {
       // A frame requested before a pause still arrives; it runs nothing and asks for no more.
       if (!paused) {
+        startedAt = frameTime;
         sync(time);
         run();
       }
     } finally {
       // Only the frame clears `requested`, so at most one frame is ever pending: a step in
       // between does not ask for another. Only what is left asks for the next one, even if a
-      // job throws.
+      // callback threw.
       requested = false;
+      startedAt = undefined;
       if (busy()) request();
     }
   };
@@ -249,6 +288,7 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
 
   return {
     time,
+    frameStart: () => startedAt ?? time(),
     start(job) {
       jobs.add(job);
       request();
@@ -259,6 +299,9 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
         draws.push(job);
         request();
       }
+    },
+    fail(next) {
+      failure ??= next;
     },
     get timeScale() {
       return scale;
@@ -282,8 +325,13 @@ function createLoop(scheduler: Scheduler): Loop & TimeControl {
     },
     step(ms = 1000 / 60) {
       paused = true;
+      startedAt = frameTime;
       frameTime += ms * scale;
-      run();
+      try {
+        run();
+      } finally {
+        startedAt = undefined;
+      }
     },
   };
 }

@@ -15,7 +15,7 @@ The value a **Spring** is currently moving toward.
 _Avoid_: Destination, end value, to
 
 **Retarget**:
-Giving a moving **Spring** a new **Target**: it continues from its current position and velocity, with no jump and no restart.
+Giving a moving **Spring** a new **Target**: it continues from its current position and velocity, with no jump and no restart. In **Reduced motion**, velocity toward the new Target may drop so it never overshoots.
 _Avoid_: Restart, cancel, override
 
 **Interruption**:
@@ -58,7 +58,7 @@ A named spring physics setting described by how it feels (snappy, smooth, bouncy
 _Avoid_: Temperature, easing, curve
 
 **Velocity handoff**:
-Starting a **Spring** with velocity measured elsewhere, usually from a **Release**, so motion continues instead of starting from a standstill.
+Starting a **Spring** with velocity measured elsewhere, usually from a **Release**, so motion continues instead of starting from a standstill. In **Reduced motion**, velocity toward the **Target** may drop so it never overshoots.
 _Avoid_: Momentum transfer, inertia
 
 **Layout animation**:
@@ -74,7 +74,7 @@ How far a **Layout animation** draws an element from its **Layout box**: the dif
 _Avoid_: Offset, displacement, inverse
 
 **Presence**:
-An element staying on screen after it has been removed, until its exit motion reaches **Rest**.
+An element staying on screen after it has been removed, until its exit motion comes to **Rest** where it was last sent. A **Catch** holds it on screen: being stopped on the way is not arriving.
 _Avoid_: Exit animation, unmount delay
 
 **Time scale**:
@@ -110,7 +110,7 @@ _Avoid_: Overscroll, elastic, overdrag
 ### Library
 
 **Reduced motion**:
-The mode, following the user's OS setting by default, in which **Springs** settle with no overshoot and velocity-driven effects are switched off.
+The mode, following the user's OS setting by default, in which **Springs** settle with no overshoot, losing any velocity toward the **Target** that would carry them past it, and velocity-driven effects are switched off.
 _Avoid_: Cold butter mode
 
 **Buttery element**:

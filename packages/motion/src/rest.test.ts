@@ -107,7 +107,7 @@ describe('Rest thresholds, set explicitly', () => {
 
   it('override the speed', () => {
     // With any speed allowed, it rests in the first frame within 50 of its Target, even mid-flight.
-    const frames = run({ restDistance: 50, restSpeed: Infinity });
+    const frames = run({ restDistance: 50, restSpeed: 1e9 });
     expect(frames.slice(0, -1).every((f) => 100 - f.value >= 50)).toBe(true);
     expect(frames[frames.length - 1].value).toBe(100);
     // With the default speed threshold, it is still moving too fast there to count as stopped.

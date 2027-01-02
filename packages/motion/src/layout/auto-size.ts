@@ -1,4 +1,5 @@
 import { spring, type Spring, type SpringOptions, type SpringResult } from '../spring.js';
+import { deferErrors } from '../listeners.js';
 import type { SpringSetting } from '../settings.js';
 
 /** Which of an element's sizes {@link autoSize} follows. */
@@ -86,6 +87,15 @@ const measure = (element: AutoSizeElement, dimension: keyof AutoSizeSprings<'bot
  * that keeps its natural size inside an outer element with `overflow: hidden`, and draw the
  * Springs onto the outer one.
  *
+ * Draw `Math.max(0, height.value)`: a setting with some bounce, such as the default, carries a
+ * collapse past 0 for a moment. CSS ignores a negative size, so the element would stick at the
+ * last size drawn.
+ *
+ * Collapsed content is only clipped: it can still be reached with Tab. Make it `inert` while
+ * collapsed.
+ *
+ * An invalid setting or Rest threshold throws, as in `spring()`.
+ *
  * Call it only in a browser: it observes the element with a `ResizeObserver`.
  *
  * @param element - The element to measure and follow.
@@ -97,8 +107,12 @@ const measure = (element: AutoSizeElement, dimension: keyof AutoSizeSprings<'bot
  *
  * @example
  * const size = autoSize(panel.firstElementChild as HTMLElement, 'snappy');
- * draw(panel, { height: size.height }, ({ height }) => ({ height: `${height.value}px` }));
- * button.onclick = () => (size.expanded ? size.collapse() : size.expand());
+ * draw(panel, { height: size.height }, ({ height }) => ({ height: `${Math.max(0, height.value)}px` }));
+ * button.onclick = () => {
+ *   if (size.expanded) size.collapse();
+ *   else size.expand();
+ *   panel.inert = !size.expanded;
+ * };
  */
 export function autoSize<A extends AutoSizeAxis = 'height'>(
   element: AutoSizeElement,
@@ -112,12 +126,12 @@ export function autoSize<A extends AutoSizeAxis = 'height'>(
   }
 
   /** Expands or collapses, resolving once every Spring finishes its move. */
-  const toggle = async (expand: boolean): Promise<SpringResult> => {
+  const toggle = (expand: boolean): Promise<SpringResult> => {
     expanded = expand;
-    const results = await Promise.all(
+    const moves = deferErrors(() =>
       dimensions.map((dimension) => springs[dimension]!.setTarget(expand ? measure(element, dimension) : 0)),
     );
-    return { finished: results.every((result) => result.finished) };
+    return Promise.all(moves).then((results) => ({ finished: results.every((result) => result.finished) }));
   };
 
   // The content resized: an expanded Spring Retargets to its new size.
@@ -125,10 +139,12 @@ export function autoSize<A extends AutoSizeAxis = 'height'>(
   const { ResizeObserver } = globalThis as unknown as { ResizeObserver: new (callback: () => void) => Observer };
   const observer = new ResizeObserver(() => {
     if (!expanded) return;
-    for (const dimension of dimensions) {
-      const size = measure(element, dimension);
-      if (size !== springs[dimension]!.target) springs[dimension]!.setTarget(size);
-    }
+    deferErrors(() => {
+      for (const dimension of dimensions) {
+        const size = measure(element, dimension);
+        if (size !== springs[dimension]!.target) springs[dimension]!.setTarget(size);
+      }
+    });
   });
   observer.observe(element);
 

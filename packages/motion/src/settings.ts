@@ -1,3 +1,4 @@
+import { checkPositive, invalid } from './checks.js';
 import type { PhysicsSetting } from './solver.js';
 
 export type { PhysicsSetting };
@@ -9,13 +10,14 @@ export type { PhysicsSetting };
 export interface DurationSetting {
   /**
    * How long the motion takes to feel settled, in seconds: the period of the spring's
-   * undamped oscillation. Must be greater than 0.
+   * undamped oscillation. A finite number above 0; anything else throws. For a change with no
+   * motion, call `jump()` instead.
    */
   duration: number;
   /**
    * How much it overshoots, between -1 and 1 (both excluded). 0 (the default) arrives as fast
    * as possible with no overshoot; above 0 it overshoots and wobbles more the closer to 1;
-   * below 0 it creeps in more slowly, still with no overshoot.
+   * below 0 it creeps in more slowly, still with no overshoot. Anything outside that range throws.
    */
   bounce?: number;
 }
@@ -33,7 +35,9 @@ export type PresetName = 'snappy' | 'smooth' | 'bouncy' | 'gentle';
 /**
  * Any way of writing a spring setting: a {@link PresetName | Preset} name, a
  * {@link DurationSetting | `{ duration, bounce }`} feel, or raw {@link PhysicsSetting | `{ stiffness, damping, mass }`}.
- * Every API that takes a setting accepts all three, and defaults to `'smooth'`.
+ * Every API that takes a setting accepts all three, and defaults to `'smooth'`. Each throws a
+ * `RangeError` or `TypeError` for an invalid one: an unknown Preset name, or a number out of its
+ * range (see {@link DurationSetting} and {@link PhysicsSetting}).
  *
  * @example
  * spring(0, 'bouncy');
@@ -60,15 +64,31 @@ const TAU = 2 * Math.PI;
 /**
  * Converts any {@link SpringSetting} to raw physics. A {@link PhysicsSetting} is returned as
  * given; a Preset or {@link DurationSetting} becomes the physics with mass 1 that has exactly
- * that duration and bounce.
+ * that duration and bounce. Throws for an invalid setting.
  *
  * @example
  * toPhysics({ duration: 0.5, bounce: 0 }); // { stiffness: 157.9…, damping: 25.13…, mass: 1 }
  */
 export function toPhysics(setting: SpringSetting = 'smooth'): PhysicsSetting {
-  if (typeof setting === 'string') setting = presets[setting];
-  if ('stiffness' in setting) return setting;
-  const { duration, bounce = 0 } = setting;
+  // An own property only: every object has a `constructor`, which is no Preset.
+  const feel = typeof setting === 'string' && Object.prototype.hasOwnProperty.call(presets, setting) ? presets[setting] : setting;
+  if (typeof feel !== 'object' || feel === null) {
+    const names = Object.keys(presets).map((name) => `"${name}"`);
+    return invalid('setting', feel, `a Preset name (${names.join(', ')}), { duration, bounce } or { stiffness, damping, mass }`);
+  }
+  if ('stiffness' in feel) {
+    const { stiffness, damping, mass = 1 } = feel;
+    checkPositive(stiffness, 'stiffness');
+    checkPositive(damping, 'damping');
+    checkPositive(mass, 'mass');
+    return feel;
+  }
+  const { duration, bounce = 0 } = feel;
+  const instant = duration === 0 ? '. For a change with no motion, call jump() instead of setTarget()' : '';
+  checkPositive(duration, 'duration', `, in seconds${instant}`);
+  if (typeof bounce !== 'number' || !(Math.abs(bounce) < 1)) {
+    invalid('bounce', bounce, 'a number between -1 and 1, both excluded');
+  }
   const w0 = TAU / duration;
   // Damping ratio: 1 at bounce 0, falling toward 0 as bounce nears 1, growing without bound as it nears -1.
   const zeta = bounce < 0 ? 1 / (1 + bounce) : 1 - bounce;
@@ -78,6 +98,7 @@ export function toPhysics(setting: SpringSetting = 'smooth'): PhysicsSetting {
 /**
  * Describes any {@link SpringSetting} by how it feels: its equivalent duration and bounce.
  * The inverse of {@link toPhysics}: converting one way and back gives the same values.
+ * Throws for an invalid setting.
  *
  * @example
  * describeSetting({ stiffness: 400, damping: 30 }); // { duration: 0.314…, bounce: 0.25 }

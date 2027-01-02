@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { afterEach, describe, expect, it } from 'vitest';
-import { commands } from 'vitest/browser';
+import { commands, userEvent } from 'vitest/browser';
+import { loseCapture, uncaught } from '../../test/browser-helpers.js';
 import { createTestScheduler, setReducedMotion, spring, type TestScheduler } from '../index.js';
 import { gesture, type GestureEvents, type GestureOptions } from './index.js';
 
@@ -313,6 +314,170 @@ describe('gesture', () => {
     });
   });
 
+  describe('a lost release', () => {
+    it('cancels a press let go outside the element once the pointer hovers back, with no drag', async () => {
+      const { el } = surface();
+      const { scheduler, types, payloads } = record(el, { axis: 'x' });
+
+      await drag(scheduler, [
+        [298, 150],
+        [301, 150], // outside, and below the threshold
+      ]);
+      await commands.pointerMove(260, 150);
+      await commands.pointerMove(200, 150);
+
+      expect(types()).toEqual(['press', 'cancel']);
+      expect(payloads('cancel')).toEqual([{ clientX: 260, clientY: 150, offset: { x: -38, y: 0 } }]);
+    });
+
+    it('cancels a drag already under way', async () => {
+      const { el } = surface();
+      const { scheduler, types } = record(el, { axis: 'x' });
+      loseCapture(el);
+
+      await drag(scheduler, [
+        [250, 150],
+        [270, 150],
+        [290, 150],
+        [400, 150], // outside, where the element no longer sees the pointer
+      ]);
+      expect(types()).not.toContain('release');
+      await commands.pointerMove(200, 150);
+      await commands.pointerMove(150, 150);
+
+      expect(types()).toEqual(['press', 'dragStart', 'drag', 'drag', 'cancel']);
+    });
+
+    it('holds for a pen', async () => {
+      const { el } = surface();
+      const { types } = record(el, { axis: 'x' });
+      const pointers: string[] = [];
+      el.addEventListener('pointerdown', (e) => pointers.push(e.pointerType));
+
+      await commands.pen('down', 298, 150);
+      await commands.pen('move', 301, 150, true);
+      await commands.pen('up', 301, 150);
+      await commands.pen('move', 260, 150);
+      await commands.pen('move', 200, 150);
+
+      expect(pointers).toEqual(['pen']);
+      expect(types()).toEqual(['press', 'cancel']);
+    });
+  });
+
+  describe('the click after a drag', () => {
+    /** Counts the clicks that reach the button. */
+    const countClicks = (button: HTMLElement) => {
+      const clicks = { count: 0 };
+      button.addEventListener('click', () => clicks.count++);
+      return clicks;
+    };
+    /** Drags 50 px to the right from the button with a real touch. */
+    const touchDrag = async (scheduler: TestScheduler) => {
+      await commands.touch('start', 150, 150);
+      for (const x of [170, 200]) {
+        scheduler.advance(16);
+        await commands.touch('move', x, 150);
+      }
+    };
+
+    it('reaches the content from the keyboard after a drag the browser took over', async () => {
+      const { el, button } = surface();
+      el.style.touchAction = 'auto';
+      const filler = document.createElement('div');
+      filler.style.height = '5000px';
+      document.body.append(filler);
+      cleanups.push(() => filler.remove());
+      const { scheduler, types } = record(el, { axis: 'y', threshold: 1 });
+      const clicks = countClicks(button);
+
+      // A vertical touch the browser scrolls the page with, so it takes the pointer over.
+      await commands.touch('start', 150, 180);
+      for (const y of [176, 150, 120, 110]) {
+        scheduler.advance(16);
+        await commands.touch('move', 150, y);
+      }
+      await commands.touch('end');
+      expect(types()).toContain('dragStart');
+      expect(types().at(-1)).toBe('cancel');
+      button.focus();
+      await userEvent.keyboard('{Enter}');
+
+      expect(clicks.count).toBe(1);
+    });
+
+    it('reaches the content from the pointer after a cancelled drag', async () => {
+      const { el, button } = surface();
+      const { scheduler, types } = record(el, { axis: 'x' });
+      const clicks = countClicks(button);
+
+      await touchDrag(scheduler);
+      // Sent by hand: the browser has no other reason to take this pointer over.
+      let pointerId = -1;
+      el.addEventListener('pointermove', (e) => (pointerId = e.pointerId));
+      await commands.touch('move', 210, 150);
+      el.dispatchEvent(new PointerEvent('pointercancel', { pointerId, pointerType: 'touch', clientX: 210, clientY: 150 }));
+      await commands.touch('end');
+      await drag(scheduler, [[150, 150]]);
+
+      expect(types().slice(-3)).toEqual(['cancel', 'press', 'tap']);
+      expect(clicks.count).toBe(1);
+    });
+
+    it('reaches the content from the keyboard after a touch Release the browser sent no click for', async () => {
+      const { el, button } = surface();
+      const { scheduler, types } = record(el, { axis: 'x' });
+      let sent = 0;
+      el.addEventListener('click', () => sent++, true);
+      const clicks = countClicks(button);
+
+      await touchDrag(scheduler);
+      await commands.touch('end');
+      expect(types().at(-1)).toBe('release');
+      expect(sent).toBe(0);
+      scheduler.advance(1000);
+      button.focus();
+      await userEvent.keyboard('{Enter}');
+
+      expect(clicks.count).toBe(1);
+    });
+
+    it('reaches the content from the keyboard, and from click(), right after a touch Release', async () => {
+      const { el, button } = surface();
+      const { scheduler, types } = record(el, { axis: 'x' });
+      const clicks = countClicks(button);
+
+      await touchDrag(scheduler);
+      await commands.touch('end');
+      expect(types().at(-1)).toBe('release');
+      button.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(clicks.count).toBe(1);
+      button.click();
+      expect(clicks.count).toBe(2);
+      // The pointer's own click may still come, and is still swallowed.
+      button.dispatchEvent(new PointerEvent('click', { pointerId: 2, bubbles: true, cancelable: true }));
+      expect(clicks.count).toBe(2);
+    });
+
+    it('is still swallowed when it comes a little after the Release', async () => {
+      const { el, button } = surface();
+      const { scheduler } = record(el, { axis: 'x' });
+      const clicks = countClicks(button);
+
+      await touchDrag(scheduler);
+      await commands.touch('end');
+      // Some browsers send a touch's click frames later. Chromium sends none for this drag.
+      scheduler.advance(100);
+      // An older browser's click is a MouseEvent, with no `pointerId`.
+      const click = () => button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      click();
+      expect(clicks.count).toBe(0);
+      click();
+      expect(clicks.count).toBe(1);
+    });
+  });
+
   it('ignores buttons other than the main one, and other pointers during a gesture', async () => {
     const { el } = surface();
     const { scheduler, types } = record(el);
@@ -359,21 +524,35 @@ describe('gesture', () => {
     expect(dragStart.defaultPrevented).toBe(true);
   });
 
-  it('cancels a drag whose release never reached the element at the next press, and lets that tap click', async () => {
+  it('cancels a drag whose release never reached the element before the next press, and lets that tap click', async () => {
     const { el, button } = surface();
     const { scheduler, types } = record(el, { axis: 'x' });
     let clicks = 0;
     button.addEventListener('click', () => clicks++);
-    // Leaves the element and lets go in one move, before the capture takes hold: Chromium
-    // sends the pointerup and its click elsewhere.
+    loseCapture(el);
+    // Lets go outside: the pointerup and its click go elsewhere.
     await drag(scheduler, [
       [250, 150],
+      [270, 150],
+      [290, 150],
       [400, 150],
     ]);
     await drag(scheduler, [[150, 150]]);
 
-    expect(types()).toEqual(['press', 'dragStart', 'drag', 'cancel', 'press', 'tap']);
+    expect(types()).toEqual(['press', 'dragStart', 'drag', 'drag', 'cancel', 'press', 'tap']);
     expect(clicks).toBe(1);
+  });
+
+  it('cancels a drag whose release was lost when the same pointer presses again without a move', () => {
+    const { el } = surface();
+    const { types } = record(el);
+    const pen = { pointerId: 7, pointerType: 'pen', buttons: 1, clientX: 150, clientY: 150 };
+
+    el.dispatchEvent(new PointerEvent('pointerdown', pen));
+    el.dispatchEvent(new PointerEvent('pointermove', { ...pen, clientX: 170 }));
+    el.dispatchEvent(new PointerEvent('pointerdown', pen));
+
+    expect(types()).toEqual(['press', 'dragStart', 'drag', 'cancel', 'press']);
   });
 
   it('stops listening once disposed', async () => {
@@ -388,5 +567,23 @@ describe('gesture', () => {
     ]);
 
     expect(types()).toEqual([]);
+  });
+
+  it('still fires the events after one whose listener throws, and reports the error', async () => {
+    const errors = uncaught(cleanups);
+    const { el } = surface();
+    const moving = { value: 0, velocity: 100, target: 1 };
+    const { g, scheduler, types } = record(el, { springs: [moving] });
+    for (const type of ['press', 'dragStart'] as const) {
+      g.on(type, () => {
+        throw new Error(type);
+      });
+    }
+    await drag(scheduler, [
+      [150, 150],
+      [180, 150],
+    ]);
+    expect(types()).toEqual(['press', 'catch', 'dragStart', 'drag', 'release']);
+    expect(errors).toEqual(['press', 'dragStart']);
   });
 });

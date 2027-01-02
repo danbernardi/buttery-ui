@@ -6,7 +6,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createElement, StrictMode, useRef, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestScheduler } from '../index.js';
-import { MotionProvider, useLayout } from './index.js';
+import { MotionProvider, useDraw, useLayout, useSpring } from './index.js';
 
 afterEach(cleanup);
 
@@ -199,6 +199,36 @@ describe('useLayout', () => {
     view.unmount();
     scheduler.frame();
     expect(scheduler.pendingFrames).toBe(0);
+  });
+
+  it('animates a wrapper while useDraw draws a transform on the element inside', () => {
+    const scheduler = createTestScheduler();
+    function Raised({ left, raised }: { left: number; raised: boolean }) {
+      const place = useRef<HTMLDivElement>(null);
+      const card = useRef<HTMLDivElement>(null);
+      const scale = useSpring(raised ? 2 : 1);
+      useLayout(place);
+      useDraw(card, { scale }, ({ scale }) => ({ transform: `scale(${scale.value})` }));
+      return createElement(
+        'div',
+        { ref: place, 'data-testid': 'place', style: { position: 'absolute', left, top: 100, width: 100 } },
+        createElement('div', { ref: card, 'data-testid': 'inner', style: { height: 50 } }),
+      );
+    }
+    const tree = (left: number, raised: boolean) =>
+      createElement(MotionProvider, { scheduler }, createElement(Raised, { left, raised }));
+    const view = render(tree(100, false));
+    view.rerender(tree(300, true));
+    act(() => scheduler.advance(100));
+    const { left } = seen(view.getByTestId('place'));
+    expect(left).toBeGreaterThan(100);
+    expect(left).toBeLessThan(300);
+    const { width } = seen(view.getByTestId('inner'));
+    expect(width).toBeGreaterThan(100);
+    expect(width).toBeLessThan(200);
+    act(() => scheduler.advance(3000));
+    expect(seen(view.getByTestId('place')).left).toBe(300);
+    expect(seen(view.getByTestId('inner')).width).toBe(200);
   });
 
   it('does nothing while the ref is empty', () => {

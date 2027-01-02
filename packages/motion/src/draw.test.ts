@@ -431,21 +431,17 @@ describe('draw jobs in the frame loop', () => {
     expect(scheduler.pendingFrames).toBe(0);
   });
 
-  it('runs the draws left after one that throws on the next frame', () => {
+  it('runs the draws after one that throws in the same frame', () => {
     const scheduler = createTestScheduler();
     const x = spring(0, setting, { scheduler });
-    let fail = true;
     onFrame({ x }, () => {
-      if (fail && x.value !== 0) throw new Error('broken callback');
+      if (x.value !== 0) throw new Error('broken callback');
     });
     const fn = vi.fn();
     onFrame({ x }, fn);
     fn.mockClear();
     x.jump(1);
     expect(() => scheduler.frame()).toThrow('broken callback');
-    expect(fn).not.toHaveBeenCalled();
-    fail = false;
-    scheduler.frame();
     expect(fn).toHaveBeenCalledTimes(1);
     expect(scheduler.pendingFrames).toBe(0);
   });

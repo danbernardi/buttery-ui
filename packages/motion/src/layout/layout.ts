@@ -1,5 +1,6 @@
 import { draw } from '../draw.js';
 import { group, type Group, type GroupOptions } from '../group.js';
+import { deferErrors } from '../listeners.js';
 import type { SpringSetting } from '../settings.js';
 import type { SpringResult } from '../spring.js';
 
@@ -164,6 +165,7 @@ const scale = (size: number, delta: number) => (size ? Math.max(0, (size + delta
  * @param element - The element to animate.
  * @param setting - How it moves: a Preset name, `{ duration, bounce }` or raw physics.
  *   Defaults to `'smooth'`. Change it later with `delta.setSetting`.
+ *   An invalid one throws, as in `spring()`.
  * @param options - The Springs' options: where frames come from, Rest thresholds and Reduced
  *   motion behavior (see {@link GroupOptions}).
  * @returns The Layout animation: `snapshot()` and `play()` to animate a change, its
@@ -255,20 +257,24 @@ export function layout(element: LayoutElement, setting?: SpringSetting, options?
         width: was.box.width - box.width,
         height: was.box.height - box.height,
       };
-      const targets: Partial<Record<LayoutKey, number>> = {};
-      for (const key of KEYS) {
-        if (Math.abs(change[key]) < MIN_CHANGE) continue;
-        delta.springs[key].shift(change[key]);
-        targets[key] = 0;
-      }
-      const result = delta.setTarget(targets);
-      redraw();
-      return result;
+      return deferErrors(() => {
+        const targets: Partial<Record<LayoutKey, number>> = {};
+        for (const key of KEYS) {
+          if (Math.abs(change[key]) < MIN_CHANGE) continue;
+          delta.springs[key].shift(change[key]);
+          targets[key] = 0;
+        }
+        const result = delta.setTarget(targets);
+        redraw();
+        return result;
+      });
     },
     dispose() {
-      for (const key of KEYS) delta.springs[key].jump(0);
-      redraw();
-      stop();
+      deferErrors(() => {
+        for (const key of KEYS) delta.springs[key].jump(0);
+        redraw();
+        stop();
+      });
     },
   };
 }

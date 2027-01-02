@@ -42,7 +42,11 @@ export interface Stretch {
  * motion and the thinner across it, with `along × across = 1` so it never looks bigger or
  * smaller. Neutral (`1`, `1`) at Rest, and throughout Reduced motion.
  *
- * @param source - What drives it, usually the Spring of the axis the element moves along.
+ * It also stays neutral while its source is dragged: a drag is a series of Jumps, each with zero
+ * velocity. To stretch during a drag, drive it with a second Spring that chases the dragged one.
+ *
+ * @param source - What drives it, usually the Spring of the axis the element moves along. For an
+ *   element that is dragged, a Spring that chases that one (see the second example).
  * @param options - How much it stretches, and how fast it must move to.
  * @returns The two scales, drawable like any Spring.
  *
@@ -51,6 +55,17 @@ export interface Stretch {
  * draw(ball, { x, along, across }, ({ x, along, across }) => ({
  *   transform: `translateX(${x.value}px) scale(${along.value}, ${across.value})`,
  * }));
+ *
+ * @example
+ * // A ball that is dragged: `chase` follows `x` with a velocity of its own.
+ * const x = spring(0);
+ * const chase = spring(0, 'snappy');
+ * x.on('change', ({ value }) => chase.setTarget(value));
+ * const { along, across } = stretch(chase);
+ * draw(ball, { x, along, across }, ({ x, along, across }) => ({
+ *   transform: `translateX(${x.value}px) scale(${along.value}, ${across.value})`,
+ * }));
+ * draggable(ball, { x });
  */
 export function stretch(source: Source, { max = 0.2, speed = 3000 }: StretchOptions = {}): Stretch {
   const along = effect(source, ({ velocity }) => 1 + max * Math.tanh(Math.abs(velocity) / speed));
@@ -81,7 +96,11 @@ export interface TiltOptions {
  * up its axis and negative while it moves down, easing toward `max` the faster it goes. Neutral
  * (`0`) at Rest, so whatever it tilts settles flat, and throughout Reduced motion.
  *
- * @param source - What drives it, such as the Spring of a dragged card's x position.
+ * It also stays neutral while its source is dragged: a drag is a series of Jumps, each with zero
+ * velocity. To tilt during a drag, drive it with a second Spring that chases the dragged one.
+ *
+ * @param source - What drives it, such as the Spring of a card's x position. For a card that is
+ *   dragged, a Spring that chases that one (see the second example).
  * @param options - How far it leans, and how fast it must move to.
  * @returns The angle in degrees, drawable like any Spring.
  *
@@ -90,6 +109,17 @@ export interface TiltOptions {
  * draw(card, { x, lean }, ({ x, lean }) => ({
  *   transform: `translateX(${x.value}px) perspective(800px) rotateY(${lean.value}deg)`,
  * }));
+ *
+ * @example
+ * // A card that is dragged: `chase` follows `x` with a velocity of its own.
+ * const x = spring(0);
+ * const chase = spring(0, 'snappy');
+ * x.on('change', ({ value }) => chase.setTarget(value));
+ * const lean = tilt(chase);
+ * draw(card, { x, lean }, ({ x, lean }) => ({
+ *   transform: `translateX(${x.value}px) rotate(${lean.value}deg)`,
+ * }));
+ * draggable(card, { x });
  */
 export function tilt(source: Source, { max = 15, speed = 1500 }: TiltOptions = {}): Derived {
   return effect(source, ({ velocity }) => max * Math.tanh(velocity / speed));
